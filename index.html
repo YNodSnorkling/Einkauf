@@ -359,6 +359,11 @@ body.typing .scr { padding-bottom: 0; }
 /* Unterseiten (Rezept, Editor) nicht unter die Statusleiste des iPhones schieben */
 .page::before { content: ''; display: block; position: sticky; top: 0; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 6; }
 .page > .top, .page > header.top { top: env(safe-area-inset-top, 0px); }
+.aithumbs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 22px 8px; }
+.aithumb { position: relative; flex: none; }
+.aithumb img { width: 76px; height: 100px; object-fit: cover; border-radius: 8px; display: block; }
+.aithumb .icon-btn { position: absolute; top: -6px; right: -6px; width: 28px; height: 28px; background: var(--sheet); border-radius: 50%; }
+.aithumb .icon-btn svg { width: 14px; height: 14px; }
 </style>
 </head>
 <body>
@@ -807,6 +812,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   const ICON = {
     grip: '<svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor"><circle cx="3" cy="4" r="1.7"/><circle cx="9" cy="4" r="1.7"/><circle cx="3" cy="10" r="1.7"/><circle cx="9" cy="10" r="1.7"/><circle cx="3" cy="16" r="1.7"/><circle cx="9" cy="16" r="1.7"/></svg>',
     check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    img: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>',
     x: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     xs: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -1062,10 +1068,16 @@ if (typeof module !== 'undefined') module.exports = Logic;
       const off = ai ? '' : ' disabled style="opacity:.45"';
       const sub = ai ? '' : '<br><small>nur in der eigenen Website-Version</small>';
       return `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop><h3>Rezept hinzufügen</h3><button class="opt" data-act="rnew">${ICON.pen}<span>Von Hand eingeben</span></button>`
-        + (ai ? `<label class="opt">${ICON.cam}<span>Aus Fotos<br><small>Kochbuchseiten, Screenshots – auch mehrere</small></span><input type="file" accept="image/*" multiple id="aiPhotos" hidden></label>` : `<button class="opt"${off}>${ICON.cam}<span>Aus Fotos${sub}</span></button>`)
+        + (ai ? `<label class="opt">${ICON.cam}<span>Foto aufnehmen<br><small>Kochbuch- oder Zeitschriftenseite</small></span><input type="file" accept="image/*" capture="environment" id="aiCam" hidden></label><label class="opt">${ICON.img}<span>Aus der Mediathek<br><small>Fotos oder Screenshots – auch mehrere</small></span><input type="file" accept="image/*" multiple id="aiPhotos" hidden></label>` : `<button class="opt"${off}>${ICON.cam}<span>Aus Fotos${sub}</span></button>`)
         + `<button class="opt" data-act="aitext"${off}>${ICON.link}<span>Aus Text oder Link${ai ? '<br><small>Rezepttext einfügen oder Webadresse</small>' : sub}</span></button></div></div>`;
     }
     if (ui.sheet.type === 'aitext') return `<div class="scrim top" data-act="closeSheet"><div class="sheet" data-stop><h3>Aus Text oder Link</h3><div class="form" style="padding:0 22px"><textarea class="field" id="aiText" rows="4" placeholder="Rezept hier einfügen – oder einen Link wie https://www.chefkoch.de/…">${esc(ui.sheet.text || '')}</textarea>${aiErrBox()}<button class="btn wide" data-act="aigo">Rezept erkennen</button></div></div></div>`;
+    if (ui.sheet.type === 'aiphotos') {
+      const n = ui.aiFiles.length;
+      return `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop><h3>${n} ${n === 1 ? 'Foto' : 'Fotos'} – noch eine Seite?</h3><div class="aithumbs">${ui.aiFiles.map((f, i) => `<div class="aithumb"><img src="${f.url}" alt=""><button class="icon-btn" data-aidel="${i}" aria-label="Foto entfernen">${ICON.x}</button></div>`).join('')}</div>`
+        + `<label class="opt">${ICON.cam}<span>Weitere Seite fotografieren</span><input type="file" accept="image/*" capture="environment" id="aiCam" hidden></label><label class="opt">${ICON.img}<span>Aus der Mediathek ergänzen</span><input type="file" accept="image/*" multiple id="aiPhotos" hidden></label>`
+        + `<div class="form" style="padding:6px 22px 0">${aiErrBox()}<button class="btn wide" data-act="aiphotogo" ${n ? '' : 'disabled'}>Rezept erkennen</button></div></div></div>`;
+    }
     if (ui.sheet.type === 'aierr') return `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop><h3>Hat nicht geklappt</h3><div class="form" style="padding:0 22px">${aiErrBox()}<button class="btn wide" data-act="closeSheet">Schließen</button></div></div></div>`;
     if (ui.sheet.type === 'aibusy') return `<div class="scrim"><div class="sheet" data-stop><h3>Einen Moment</h3><p class="aibusy"><span class="spin"></span>${esc(ui.sheet.msg)}</p></div></div>`;
     if (ui.sheet.type === 'sort') {
@@ -1453,7 +1465,11 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
   app.addEventListener('change', e => {
     if (e.target.id === 'importJson' && e.target.files && e.target.files[0]) { importExport(e.target.files[0]); return; }
-    if (e.target.id === 'aiPhotos' && e.target.files && e.target.files.length) { aiImport({ files: [...e.target.files].slice(0, 8) }); return; }
+    if ((e.target.id === 'aiPhotos' || e.target.id === 'aiCam') && e.target.files && e.target.files.length) {
+      if (!ui.sheet || ui.sheet.type !== 'aiphotos') ui.aiFiles = [];
+      for (const f of e.target.files) if (ui.aiFiles.length < 8) ui.aiFiles.push({ file: f, url: URL.createObjectURL(f) });
+      ui.sheet = { type: 'aiphotos' }; render(null); return;
+    }
     if (e.target.id === 'd_photo' && e.target.files && e.target.files[0]) { syncDraft(); loadPhoto(e.target.files[0]); }
   });
 
@@ -1826,7 +1842,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     const tags = allTags();
     return `Du hilfst einer Familie, Rezepte in ihre Rezept-App zu übernehmen. ${kind}
 Lies alles vollständig und gib NUR JSON in genau dieser Form zurück:
-{"recipes":[{"title":"…","portions":4,"time":45,"tags":["…"],"ingredients":["…"],"steps":["…"],"dishPhoto":-1,"imageUrl":""}],"note":""}
+{"recipes":[{"title":"…","portions":4,"time":45,"tags":["…"],"ingredients":["…"],"steps":["…"],"dishPhoto":-1,"dishBox":[],"imageUrl":""}],"note":""}
 
 Regeln:
 - Alles auf Deutsch.
@@ -1836,7 +1852,8 @@ Regeln:
 - "ingredients": eine Zutat pro Eintrag, Format „Menge Einheit Name“, z. B. „500 g Hackfleisch“, „2 EL Olivenöl“, „1 Zwiebel“, „Salz“. Erlaubte Einheiten: ${UNIT_HINT}. Cups/oz/lb in g oder ml umrechnen. Brüche als ½ oder Dezimalzahl mit Komma. Zusätze wie „gewürfelt“ hinten in Klammern: „1 Zwiebel (gewürfelt)“. „Salz und Pfeffer“ als zwei Einträge. Als optional oder „nach Belieben“ markierte Zutaten bekommen am Ende „ (optional)“. Hat das Rezept getrennte Zutatenblöcke (z. B. „Für die Soße“), davor einen eigenen Eintrag wie „Soße:“ (mit Doppelpunkt).
 - "steps": ein Arbeitsschritt pro Eintrag, ohne Nummerierung, Inhalt vollständig, aber knapp formuliert.
 - "tags": 1–3 kurze Tags. Vorhandene Tags bevorzugen: ${tags.length ? tags.join(', ') : '(noch keine)'}. Sonst z. B. Vegetarisch, Pasta, Suppe, Beilage, Schnell.
-- "dishPhoto": Index (ab 0) des mitgeschickten Fotos, das das fertige Gericht zeigt (ein Foto, nicht nur Text); sonst -1.
+- "dishPhoto": Index (ab 0) des mitgeschickten Fotos, auf dem ein Bild des fertigen Gerichts zu sehen ist (auch wenn es nur ein Teil einer Kochbuchseite ist); sonst -1.
+- "dishBox": falls "dishPhoto" gesetzt ist: der Ausschnitt mit dem Gerichtsbild auf diesem Foto als [ymin, xmin, ymax, xmax], Werte 0–1000 relativ zur Bildgröße; ist das ganze Foto das Gericht, [0, 0, 1000, 1000]; sonst [].
 - "imageUrl": nur bei Webseiten: die vollständige Adresse (https://…) des Hauptfotos des Gerichts, wie sie auf der Seite steht (z. B. aus og:image oder dem Rezeptbild); sonst "".
 - "note": kurzer Hinweis, falls etwas unleserlich oder unklar war, sonst "".
 - Erfinde nichts dazu, was nicht im Rezept steht.`;
@@ -1895,19 +1912,21 @@ Regeln:
         d.steps = (r.steps || []).map(x => String(x).trim()).filter(Boolean).join('\n\n');
         d.source = url;
         const k = parseInt(r.dishPhoto, 10);
-        if (k >= 0 && imgs[k]) d.photo = recipePhoto(imgs[k]);
+        if (k >= 0 && imgs[k]) d.photo = recipePhoto(cropImg(imgs[k], r.dishBox));
+        else if (imgs.length) d.photo = recipePhoto(imgs[0]); // kein Gerichtsbild: die Seite selbst als Foto
         d._img = url && /^https:\/\/\S+$/.test(r.imageUrl || '') ? r.imageUrl : '';
         return d;
       });
       for (const d of drafts) { if (d._img) d.photo = await webPhoto(d._img); delete d._img; }
       ui.sheet = null;
+      (ui.aiFiles || []).forEach(f => URL.revokeObjectURL(f.url)); ui.aiFiles = [];
       ui.aiQueue = drafts.slice(1);
       openAiDraft(drafts[0]);
       showToast(drafts.length > 1 ? `${drafts.length} Rezepte erkannt – bitte prüfen und speichern` : (res.note ? 'Bitte prüfen: ' + String(res.note).slice(0, 140) : 'Erkannt – bitte kurz prüfen und speichern'));
     } catch (e) {
       console.warn(e);
       const err = { text: aiErrorText(e), detail: aiErrorDetail(e) + ` – nach ${Math.round((Date.now() - t0) / 1000)} s` };
-      ui.sheet = text ? { type: 'aitext', text, err } : { type: 'aierr', err };
+      ui.sheet = text ? { type: 'aitext', text, err } : (ui.aiFiles && ui.aiFiles.length ? { type: 'aiphotos', err } : { type: 'aierr', err });
       render(null);
     }
   }
@@ -1920,6 +1939,18 @@ Regeln:
       catch (e) { out.push(`${m}: FEHLER nach ${((Date.now() - t0) / 1000).toFixed(1)} s – ${aiErrorDetail(e)}`); }
       ui.aiTest = out.join(' | '); render(null);
     }
+  }
+  // Ausschnitt [ymin, xmin, ymax, xmax] (0–1000) aus einem Foto schneiden
+  function cropImg(img, box) {
+    if (!Array.isArray(box) || box.length !== 4) return img;
+    let [y0, x0, y1, x1] = box.map(v => Math.max(0, Math.min(1000, +v || 0)) / 1000);
+    if (y1 - y0 < .08 || x1 - x0 < .08) return img;
+    if (y1 - y0 > .97 && x1 - x0 > .97) return img;
+    const c = document.createElement('canvas');
+    const sx = x0 * img.width, sy = y0 * img.height, sw = (x1 - x0) * img.width, sh = (y1 - y0) * img.height;
+    c.width = Math.round(sw); c.height = Math.round(sh);
+    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
   }
   // Foto von einer Webseite: wenn möglich verkleinert speichern, sonst den Link
   function webPhoto(src) {
@@ -1974,11 +2005,14 @@ Regeln:
     if (dt) { syncDraft(); const v = dt.dataset.dtag; const d = ui.draft; d.tags = d.tags.includes(v) ? d.tags.filter(x => x !== v) : [...d.tags, v]; render(null); return true; }
     const tl = t.closest('[data-tl]') || (t.closest('[data-ing]') && ui.sheet && ui.sheet.type === 'toList' ? t.closest('[data-ing]') : null);
     if (tl) { const k = +(tl.dataset.tl ?? tl.dataset.ing); ui.sheet.checks[k] = !ui.sheet.checks[k]; render(null); return true; }
+    const ad = t.closest('[data-aidel]');
+    if (ad) { const [f] = ui.aiFiles.splice(+ad.dataset.aidel, 1); if (f) URL.revokeObjectURL(f.url); render(null); return true; }
     const act = t.closest('[data-act]'); if (!act) return false;
     const a = act.dataset.act;
     const r = recipeById(ui.rid);
     if (a === 'radd') { ui.sheet = { type: 'radd' }; render(null); return true; }
     if (a === 'aitext') { ui.sheet = { type: 'aitext' }; render({ sel: '#aiText', pos: 'end' }); return true; }
+    if (a === 'aiphotogo') { aiImport({ files: ui.aiFiles.map(f => f.file) }); return true; }
     if (a === 'aigo') {
       const v = (document.getElementById('aiText')?.value || '').trim();
       if (!v) { showToast('Bitte Text oder Link einfügen'); return true; }
