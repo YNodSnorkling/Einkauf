@@ -2754,7 +2754,7 @@ Regeln:
   // Jede Listenzeile, jeder Planeintrag, jedes Rezept und jeder Vorratseintrag ist ein eigenes Dokument;
   // Einstellungen und Verlauf je ein Dokument. So überschreiben sich zwei Handys nicht gegenseitig.
   const COLS = ['rows', 'plan', 'recipes', 'pantry'];
-  const CONFIG_KEYS = ['markets', 'categories', 'overrides', 'marketOverrides', 'slots', 'defaultPortions', 'defaultMarket', 'v'];
+  const CONFIG_KEYS = ['markets', 'categories', 'overrides', 'marketOverrides', 'slots', 'defaultPortions', 'defaultMarket', 'v', 'packs'];
   var sync = { db: null, ready: false, got: {}, first: {}, synced: { rows: {}, plan: {}, recipes: {}, pantry: {}, config: null, history: null }, flushing: false, again: false, timer: null, status: 'local', warned: false, pendingRender: false, initTried: false };
   const tabId = L.uid();
 
@@ -2920,6 +2920,7 @@ Regeln:
       sync.ready = true; sync.status = 'shared';
       save(true); render(null); flush();
       showToast('Gemeinsame Liste angelegt');
+      setTimeout(loadPacks, 1500);
       return;
     }
     applyLoaded(f, true);
@@ -2927,6 +2928,33 @@ Regeln:
     migrateA(); migrateB(); migrateC(); migrateD();
     recomputeAll();
     save(true); render(); flush();
+    setTimeout(loadPacks, 1500);
+  }
+  // Rezeptpakete (nur eigene Website): einmalig dazuladen, Titel, die es schon gibt, auslassen
+  const PACKS = ['p1'];
+  async function loadPacks() {
+    if (sync.mode !== 'firebase' || !sync.ready) return;
+    for (const id of PACKS) {
+      state.packs = state.packs || [];
+      if (state.packs.includes(id)) continue;
+      state.packs.push(id); save(); // gleich vermerken, damit das zweite Gerät nicht doppelt lädt
+      try {
+        const res = await fetch(`rezepte-paket-${id.slice(1)}.json`, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(res.status);
+        const list = await res.json();
+        const have = new Set(state.recipes.map(r => r.title.trim().toLowerCase()));
+        let n = 0;
+        for (const x of list) {
+          if (have.has(x.title.trim().toLowerCase())) continue;
+          state.recipes.push({ id: L.uid(), fav: false, createdAt: Date.now(), source: '', photo: '', pack: id, ...x }); n++;
+        }
+        save(); scheduleRender();
+        if (n) showToast(`${n} neue Rezepte in eurer Sammlung`);
+      } catch (e) {
+        console.warn('Rezeptpaket', e);
+        state.packs = state.packs.filter(p => p !== id); save();
+      }
+    }
   }
   // Stand übernehmen: vom Server (asSynced = so ist er dort schon gespeichert) oder aus einer Export-Datei
   function applyLoaded(f, asSynced) {
