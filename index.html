@@ -2585,12 +2585,71 @@ Regeln:
   function renderVorratSheet() {
     const list = pantrySuggestions();
     let h = '<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop><h3>Was kochen wir damit?</h3>';
-    if (!list.length) h += '<p class="sheetnote">Keines eurer Rezepte nutzt etwas aus „Gerade da“. Mit dem Hosting schlägt hier auch die KI neue Gerichte vor.</p>';
+    if (!list.length) h += `<p class="sheetnote">Keines eurer Rezepte nutzt etwas aus „Gerade da“.${aiReady() ? ' Gemini hat aber sicher eine Idee:' : ''}</p>`;
     for (const s of list) {
       h += `<div class="vsug">${thumb(s.r.id, s.r.title, 'pthumb')}<div class="vsugt"><b>${esc(s.r.title)}</b><span>nutzt ${esc(s.used.map(i => i.name).join(', '))}</span>${s.missing.length ? `<span class="dimt">fehlt: ${esc(s.missing.map(i => i.name).join(', '))}</span>` : '<span class="ok">alles da</span>'}</div><button class="btn slim" data-vplan="${s.r.id}">Einplanen</button></div>`;
     }
-    if (list.length) h += '<p class="sheetnote">Vorschläge aus euren eigenen Rezepten. Neue Ideen per KI kommen mit dem Hosting.</p>';
+    if (list.length) h += '<p class="sheetnote">Vorschläge aus euren eigenen Rezepten.</p>';
+    if (aiReady()) h += renderVorratAi();
     return h + '</div></div>';
+  }
+
+  // ---------- Neue Ideen aus dem Vorrat (KI) ----------
+  function renderVorratAi() {
+    const a = ui.sheet.ai;
+    let h = '<h3>Neue Ideen von Gemini</h3>';
+    for (const [i, d] of a.ideas.entries()) {
+      h += `<div class="vsug"><div class="vsugt"><b>${esc(d.title)}</b>${d.desc ? `<span>${esc(d.desc)}</span>` : ''}<span>nutzt ${esc((d.uses || []).join(', ') || '–')}${d.time ? ' · ' + fmtDur(d.time) : ''}</span>${(d.missing || []).length ? `<span class="dimt">fehlt: ${esc(d.missing.join(', '))}</span>` : '<span class="ok">alles da</span>'}</div><button class="btn slim ghost" data-videa="${i}">Rezept</button></div>`;
+    }
+    if (a.step === 'busy') return h + '<p class="aibusy"><span class="spin"></span>Gemini überlegt …</p>';
+    h += `<div class="form" style="padding:0 22px 6px">`;
+    if (!a.ideas.length) h += `<input class="field" id="vaiWish" placeholder="Wunsch (optional), z. B. schnell, vegetarisch, Suppe" value="${esc(a.wish)}" autocomplete="off">`;
+    h += aiErrBoxFor(a.err) + `<button class="btn ${a.ideas.length ? 'ghost ' : ''}wide" data-act="vai">✨ ${a.ideas.length ? 'Weitere Ideen' : 'Ideen von Gemini'}</button></div>`;
+    return h;
+  }
+  function aiErrBoxFor(e) { return e ? `<div class="aierr"><b>${esc(e.text)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div>` : ''; }
+  async function vaiRun() {
+    const sh = ui.sheet; const a = sh.ai;
+    const w = document.getElementById('vaiWish'); if (w) { a.wish = w.value.trim(); ui.vaiWish = a.wish; }
+    a.step = 'busy'; a.err = null; render(null);
+    const now = state.pantry.now.map(p => p.text.trim()).filter(Boolean);
+    const always = state.pantry.always.map(p => p.text.trim()).filter(Boolean);
+    const avoid = [...liveRecipes().map(r => r.title), ...a.ideas.map(d => d.title)];
+    const prompt = `Eine Familie (2 Erwachsene, Kinder) will kochen, was gerade da ist. Schlage 3 verschiedene Gerichte vor, die möglichst viel davon verwenden. Gib NUR JSON zurück:
+{"ideas":[{"title":"…","desc":"…","uses":["…"],"missing":["…"],"portions":${state.defaultPortions},"time":30,"tags":["…"],"ingredients":["…"],"steps":["…"]}]}
+
+Gerade da (soll weg, bitte verwenden): ${now.join(', ') || '(nichts)'}
+Grundvorrat (immer im Haus, darf frei verwendet werden): ${always.join(', ') || 'Salz, Pfeffer, Öl, Zucker, Mehl'}
+${a.wish ? `Wunsch: ${a.wish}\n` : ''}Nicht vorschlagen (gibt es schon): ${avoid.join(', ') || '–'}
+
+Regeln:
+- Alltagstaugliche, familienfreundliche Gerichte; höchstens 2–3 Zutaten nachkaufen ("missing", nur Dinge, die weder „gerade da“ noch im Grundvorrat sind).
+- "uses": welche Dinge von „Gerade da“ verwendet werden. "desc": ein kurzer Satz, was es ist.
+- "ingredients" für ${state.defaultPortions} Portionen, eine Zutat pro Eintrag, Format „Menge Einheit Name“, z. B. „200 g Linsen“, „1 Zwiebel“, „Salz“. Erlaubte Einheiten: ${UNIT_HINT}. Optionales mit „ (optional)“ am Ende.
+- "steps": knappe Arbeitsschritte ohne Nummerierung. "time": Gesamtzeit in Minuten. "tags": 1–3 kurze Tags auf Deutsch, vorhandene bevorzugen: ${allTags().join(', ') || '–'}.
+- Alles auf Deutsch.`;
+    const t0 = Date.now();
+    try {
+      const res = parseAiJson(await sync.fb.ai.generate({ prompt, images: [] }));
+      const ideas = (res.ideas || []).filter(d => d && d.title && (d.ingredients || []).length).slice(0, 3);
+      if (!ideas.length) throw new Error('kein Rezept');
+      if (ui.sheet !== sh) return;
+      a.ideas.push(...ideas); a.step = 'idle'; render(null);
+    } catch (e) {
+      console.warn(e);
+      if (ui.sheet !== sh) return;
+      a.step = 'idle'; a.err = { text: aiErrorText(e), detail: aiErrorDetail(e) + ` – nach ${Math.round((Date.now() - t0) / 1000)} s` }; render(null);
+    }
+  }
+  function ideaDraft(d) {
+    const x = draftFrom(null);
+    x.title = String(d.title).trim();
+    if (d.portions > 0) x.portions = Math.round(d.portions);
+    if (d.time > 0) x.time = Math.round(d.time);
+    x.tags = [...new Set((d.tags || []).map(t => String(t).trim()).filter(Boolean))].slice(0, 3);
+    x.ingredients = (d.ingredients || []).map(v => String(v).trim()).filter(Boolean).join('\n');
+    x.steps = (d.steps || []).map(v => String(v).trim()).filter(Boolean).join('\n\n');
+    return x;
   }
 
   const pantryItem = id => { for (const sec of ['now', 'always']) { const p = state.pantry[sec].find(x => x.id === id); if (p) return { p, sec }; } return {}; };
@@ -2616,7 +2675,10 @@ Regeln:
     const vp = t.closest('[data-vplan]');
     if (vp) { ui.sheet = { type: 'when', rid: vp.dataset.vplan }; render(null); return true; }
     const act = t.closest('[data-act="vsuggest"]');
-    if (act) { ui.sheet = { type: 'vsug' }; render(null); return true; }
+    if (act) { ui.sheet = { type: 'vsug', ai: { step: 'idle', wish: ui.vaiWish || '', ideas: [], err: null } }; render(null); return true; }
+    if (t.closest('[data-act="vai"]')) { vaiRun(); return true; }
+    const vi = t.closest('[data-videa]');
+    if (vi) { openAiDraft(ideaDraft(ui.sheet.ai.ideas[+vi.dataset.videa])); ui.sheet = null; render(null); showToast('Prüfen, anpassen und speichern – dann einplanen'); return true; }
     return false;
   }
   function focusV(id) { const el = app.querySelector(`[data-vid="${id}"] .vtxt`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
