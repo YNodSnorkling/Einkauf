@@ -1752,7 +1752,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     h += `<div class="rsearch"><input id="rq" class="field" type="search" placeholder="Suchen: Titel, Zutat, Tag" value="${esc(ui.rq || '')}" autocomplete="off"></div>`;
     h += '<div class="chips">' + [['★', '★ Favoriten'], ...allTags().map(t => [t, t])].map(([v, l]) => `<button class="fchip ${ui.rtag === v ? 'on' : ''}" data-rtag="${esc(v)}">${esc(l)}</button>`).join('') + '</div>';
     if (!list.length) h += `<div class="empty"><h2>${liveRecipes().length ? 'Nichts gefunden' : 'Noch keine Rezepte'}</h2><p>${liveRecipes().length ? 'Andere Suche oder Filter probieren.' : 'Mit dem Plus unten rechts legt ihr das erste Rezept an.'}</p></div>`;
-    h += '<div class="tiles">' + list.map(r => `<button class="tile" data-rid="${r.id}">${r.photo ? `<img src="${r.photo}" alt="">` : `<span class="ph" style="background:${tileColor(r.title)}">${esc(r.title[0] || '?')}</span>`}<span class="tt">${r.fav ? '★ ' : ''}${esc(r.title)}</span><span class="tm">${[r.time ? r.time + ' Min' : '', (r.tags || [])[0] || ''].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('') + '</div>';
+    h += '<div class="tiles">' + list.map(r => `<button class="tile" data-rid="${r.id}">${r.photo ? `<img src="${r.photo}" alt="" loading="lazy">` : `<span class="ph" style="background:${tileColor(r.title)}">${esc(r.title[0] || '?')}</span>`}<span class="tt">${r.fav ? '★ ' : ''}${esc(r.title)}</span><span class="tm">${[r.time ? r.time + ' Min' : '', (r.tags || [])[0] || ''].filter(Boolean).map(esc).join(' · ')}</span></button>`).join('') + '</div>';
     if (liveRecipes().some(r => r.example)) h += '<p class="note">Beispielrezepte zum Ausprobieren – löschen oder anpassen, wie ihr wollt.</p>';
     h += `</main><button class="fab" data-act="radd" aria-label="Rezept hinzufügen">${ICON.plus}</button>`;
     return h;
@@ -1793,7 +1793,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     h += `<label>Zutaten <span class="hint">eine pro Zeile, z. B. „500 g Hackfleisch“; „(optional)“ markiert optionale; „Soße:“ mit Doppelpunkt = Zwischenüberschrift</span></label><textarea class="field tall" id="d_ingredients" placeholder="500 g Hackfleisch&#10;1 Zwiebel&#10;Parmesan (optional)">${esc(d.ingredients)}</textarea>`;
     h += `<label>Zubereitung <span class="hint">optional; Leerzeile = neuer Schritt</span></label><textarea class="field tall" id="d_steps">${esc(d.steps)}</textarea>`;
     h += `<label>Tags</label><div class="chips wrapc">${[...new Set([...allTags(), ...d.tags])].map(t => `<button class="fchip ${d.tags.includes(t) ? 'on' : ''}" data-dtag="${esc(t)}">${esc(t)}</button>`).join('')}</div><input class="field" id="d_newtag" placeholder="Neuer Tag + Enter, z. B. Beilage" autocomplete="off">`;
-    h += `<label>Foto</label>${d.photo ? `<img class="hero small" src="${d.photo}" alt=""><button class="btn ghost" data-act="dphotodel">Foto entfernen</button>` : ''}<label class="btn ghost filebtn">${d.photo ? 'Anderes Foto' : 'Foto aufnehmen oder wählen'}<input type="file" accept="image/*" id="d_photo" hidden></label>`;
+    h += `<label>Foto</label>${d.photo ? `<img class="hero small" src="${d.photo}" alt=""><button class="btn ghost" data-act="dphotodel">Foto entfernen</button>` : ''}<label class="btn ghost filebtn">${d.photo ? 'Anderes Foto' : 'Foto aufnehmen oder wählen'}<input type="file" accept="image/*" id="d_photo" hidden></label>${sync.mode === 'firebase' ? `<button class="btn ghost" data-act="dwiki">Foto aus Wikipedia suchen</button>` : ''}`;
     h += `<label>Quelle (Link)</label><input class="field" id="d_source" type="url" value="${esc(d.source)}" placeholder="https://…" autocomplete="off">`;
     h += '</div></div>';
     return h;
@@ -2050,6 +2050,13 @@ Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus d
     const a = act.dataset.act;
     const r = recipeById(ui.rid);
     if (a === 'radd') { ui.sheet = { type: 'radd' }; render(null); return true; }
+    if (a === 'dwiki') {
+      syncDraft(); const d = ui.draft;
+      if (!d.title.trim()) { showToast('Erst einen Titel eingeben'); return true; }
+      showToast('Suche Foto …');
+      wikiPhoto('', d.title.trim()).then(u => { if (ui.draft !== d) return; if (u) { d.photo = u; render(null); showToast('Foto aus Wikipedia übernommen'); } else showToast('Kein passendes Foto gefunden'); });
+      return true;
+    }
     if (a === 'aitext') { ui.sheet = { type: 'aitext' }; render({ sel: '#aiText', pos: 'end' }); return true; }
     if (a === 'aiphotogo') { aiImport({ files: ui.aiFiles.map(f => f.file) }); return true; }
     if (a === 'aigo') {
@@ -2229,7 +2236,7 @@ Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus d
   // ---- Darstellung ----
   const thumb = (rid, title, cls = 'pthumb') => {
     const r = recipeById(rid);
-    return r && r.photo ? `<img class="${cls}" src="${r.photo}" alt="">` : `<span class="${cls}" style="background:${tileColor(title)}">${esc((title || '?')[0])}</span>`;
+    return r && r.photo ? `<img class="${cls}" src="${r.photo}" alt="" loading="lazy">` : `<span class="${cls}" style="background:${tileColor(title)}">${esc((title || '?')[0])}</span>`;
   };
   // Kochdauer eines Slots: das längste Rezept darin (Beilagen laufen nebenher)
   function entryDuration(e) { return Math.max(0, ...e.items.map(it => (recipeById(it.rid) || {}).time || 0)); }
@@ -2929,6 +2936,7 @@ Regeln:
     recomputeAll();
     save(true); render(); flush();
     setTimeout(loadPacks, 1500);
+    setTimeout(packPhotos, 4000);
   }
   // Rezeptpakete (nur eigene Website): einmalig dazuladen, Titel, die es schon gibt, auslassen
   const PACKS = ['p1'];
@@ -2950,11 +2958,52 @@ Regeln:
         }
         save(); scheduleRender();
         if (n) showToast(`${n} neue Rezepte in eurer Sammlung`);
+        setTimeout(packPhotos, 1500);
       } catch (e) {
         console.warn('Rezeptpaket', e);
         state.packs = state.packs.filter(p => p !== id); save();
       }
     }
+  }
+  // ---------- Fotos aus Wikipedia ----------
+  async function wikiApi(lang, params) {
+    const q = new URLSearchParams({ action: 'query', format: 'json', origin: '*', prop: 'pageimages', piprop: 'thumbnail', pithumbsize: '640', redirects: '1', ...params });
+    const res = await fetch(`https://${lang}.wikipedia.org/w/api.php?${q}`);
+    if (!res.ok) throw new Error('wiki ' + res.status);
+    const pages = Object.values((await res.json()).query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+    const hit = pages.find(pg => pg.thumbnail && /\.(jpe?g|png|webp)$/i.test(pg.thumbnail.source.split('?')[0]));
+    return hit ? hit.thumbnail.source : '';
+  }
+  // spec: „de:Dampfnudel|en:Steamed bun“ – Artikel nacheinander probieren
+  async function wikiPhoto(spec, fallbackTitle) {
+    for (const part of String(spec || '').split('|').filter(Boolean)) {
+      const [lang, ...t] = part.split(':');
+      try { const u = await wikiApi(lang, { titles: t.join(':') }); if (u) return u; } catch (e) { /* weiter */ }
+    }
+    if (fallbackTitle) {
+      const q = fallbackTitle.split(/ mit | \(|, /)[0];
+      try { const u = await wikiApi('de', { generator: 'search', gsrsearch: q, gsrlimit: '3' }); if (u) return u; } catch (e) { /* nichts */ }
+    }
+    return '';
+  }
+  // Rezepte aus dem Paket ohne Foto: einmalig ein passendes Bild aus Wikipedia holen
+  async function packPhotos() {
+    if (packPhotos.busy || sync.mode !== 'firebase' || !sync.ready) return;
+    const todo = state.recipes.filter(r => r.pack && !r.photo && !r.photoTried && !r.deletedAt);
+    if (!todo.length) return;
+    packPhotos.busy = true;
+    try {
+      const specs = {};
+      try { for (const x of await (await fetch('rezepte-paket-1.json', { cache: 'no-cache' })).json()) specs[x.title] = x.img; } catch (e) { /* ohne Vorgaben */ }
+      let n = 0;
+      for (const r of todo) {
+        if (r.photo) continue;
+        const u = await wikiPhoto(r.img || specs[r.title], r.title);
+        if (u) { r.photo = u; n++; } else r.photoTried = true;
+        if (u && n % 10 === 0) { save(); scheduleRender(); }
+      }
+      save(); scheduleRender();
+    } finally { packPhotos.busy = false; }
   }
   // Stand übernehmen: vom Server (asSynced = so ist er dort schon gespeichert) oder aus einer Export-Datei
   function applyLoaded(f, asSynced) {
