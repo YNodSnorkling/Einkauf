@@ -361,7 +361,15 @@ body.typing .scr { padding-bottom: 0; }
 </script>
 <script type="module">
   const VER = '13.2.0';
-  const cfg = {"apiKey":"AIzaSyBjW1BzklloFNX5UhvGQf_doMkl4YjbWfI","authDomain":"einkauf-11eac.firebaseapp.com","projectId":"einkauf-11eac","storageBucket":"einkauf-11eac.firebasestorage.app","messagingSenderId":"803440512834","appId":"1:803440512834:web:d632b234643c2d43cac2db"};
+  const cfg = {
+ "apiKey": "AIzaSyBjW1BzklloFNX5UhvGQf_doMkl4YjbWfI",
+ "authDomain": "einkauf-11eac.firebaseapp.com",
+ "projectId": "einkauf-11eac",
+ "storageBucket": "einkauf-11eac.firebasestorage.app",
+ "messagingSenderId": "803440512834",
+ "appId": "1:803440512834:web:d632b234643c2d43cac2db",
+ "recaptchaKey": "6LffpzouAAAAAOiWpWJiYCLSxHqPortgqaElRuj4"
+};
   try {
     if (!cfg) throw new Error('keine Firebase-Konfiguration');
     const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-app.js`);
