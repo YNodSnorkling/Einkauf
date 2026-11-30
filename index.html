@@ -1064,6 +1064,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (gone.length) h += '<div class="sec"><h2>Gelöschte Rezepte</h2><p>Werden nach 30 Tagen endgültig entfernt.</p>' + gone.map(r => `<div class="mrow"><span class="name" style="padding-left:20px">${esc(r.title)}</span><button class="btn ghost slim" data-act="rrestore" data-id="${r.id}">Wiederherstellen</button></div>`).join('') + '</div>';
     if (sync.mode === 'firebase' && sync.user) {
       h += `<div class="sec"><h2>Konto</h2><p>Angemeldet als ${esc(sync.user.email || '')}</p><button class="btn ghost" data-act="logout">Abmelden</button>`;
+      if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
       h += '</div>';
     }
@@ -2488,7 +2489,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
   function connect(db) {
     sync.db = db; sync.status = 'loading';
-    const err = e => { if (e && e.code === 'revoked') { sync.status = 'local'; sync.db = null; } else if (!sync.ready) { sync.status = 'local'; sync.db = null; } scheduleRender(); };
+    const err = e => { sync.lastErr = (e && (e.code || '') + (e.message ? ': ' + e.message : '')) || 'unbekannt'; if (e && e.code === 'revoked') { sync.status = 'local'; sync.db = null; } else if (!sync.ready) { sync.status = 'local'; sync.db = null; } scheduleRender(); };
     try {
       for (const c of COLS) db.collection(c).onSnapshot(s => onCol(c, s), err);
       db.doc('config/main').onSnapshot(s => onDoc('config', s), err);
