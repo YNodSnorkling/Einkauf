@@ -914,6 +914,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   function save(fromRemote) {
     mem = state;
     if (!fromRemote && typeof sync !== 'undefined' && sync) scheduleFlush();
+    if (typeof aiCatSoon === 'function') aiCatSoon();
     try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch (e) { return false; }
   }
 
@@ -1971,6 +1972,37 @@ Regeln:
       if (img) { try { return recipePhoto(img); } catch (e) { /* fremder Server erlaubt kein Kopieren */ } }
       return load(false).then(i2 => i2 ? src : '');
     });
+  }
+  // ---------- Unbekannte Artikel per KI einsortieren ----------
+  // Was das Wörterbuch nicht kennt („Sonstiges“), fragt die App einmal bei Gemini nach und merkt sich die Antwort.
+  let aiCatTimer = 0; const aiCatTried = new Set();
+  function aiCatSoon() { clearTimeout(aiCatTimer); aiCatTimer = setTimeout(aiCatRun, 2500); }
+  async function aiCatRun() {
+    if (!aiReady() || !sync.ready || aiCatRun.busy) return;
+    const keys = [...new Set(openRows().filter(r => r.id !== activeId).map(r => L.parseLine(r.text)).filter(p => p.kind === 'item' && p.key && !aiCatTried.has(p.key) && !state.overrides[p.key] && L.categorize(p.key, state.overrides) === 'sonstiges').map(p => p.key))].slice(0, 30);
+    if (!keys.length) return;
+    keys.forEach(k => aiCatTried.add(k));
+    aiCatRun.busy = true;
+    const cats = state.categories.map(c => `${c.id}: ${c.name}`).join('\n');
+    const prompt = `Ordne Einkaufslisten-Einträge einer deutschen Familie den Supermarkt-Kategorien zu. Gib NUR JSON zurück: {"Eintrag":"kategorie-id", …}
+Kategorien (id: Name):
+${cats}
+
+Einträge:
+${keys.join('\n')}
+
+Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus der Liste. Tippfehler wohlwollend lesen. Was in keine Kategorie passt oder kein Supermarkt-Artikel ist (z. B. Baumarkt, Apotheke, Erledigungen): "sonstiges".`;
+    try {
+      const res = parseAiJson(await sync.fb.ai.generate({ prompt, images: [] }));
+      const ids = new Set(state.categories.map(c => c.id));
+      let n = 0;
+      for (const k of keys) {
+        const c = res[k];
+        if (ids.has(c) && !state.overrides[k]) { state.overrides[k] = c; if (c !== 'sonstiges') n++; }
+      }
+      if (n) { save(); scheduleRender(); }
+    } catch (e) { console.warn('Einsortieren', e); }
+    aiCatRun.busy = false;
   }
   function openAiDraft(d) {
     ui.page = 'redit'; ui.draft = d; render(null);
