@@ -364,6 +364,11 @@ body.typing .scr { padding-bottom: 0; }
 .aithumb img { width: 76px; height: 100px; object-fit: cover; border-radius: 8px; display: block; }
 .aithumb .icon-btn { position: absolute; top: -6px; right: -6px; width: 28px; height: 28px; background: var(--sheet); border-radius: 50%; }
 .aithumb .icon-btn svg { width: 14px; height: 14px; }
+.chk { display: flex; align-items: center; gap: 10px; font-size: 15px; margin: 10px 0 4px; color: var(--text); }
+.chk input { width: 20px; height: 20px; accent-color: var(--accent); }
+.fillrows .tl-txt { display: flex; flex-direction: column; line-height: 1.3; padding: 6px 0; }
+.fillwhen { color: var(--muted); font-size: 12.5px; }
+.fillwhy { color: var(--dim); font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -813,6 +818,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     grip: '<svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor"><circle cx="3" cy="4" r="1.7"/><circle cx="9" cy="4" r="1.7"/><circle cx="3" cy="10" r="1.7"/><circle cx="9" cy="10" r="1.7"/><circle cx="3" cy="16" r="1.7"/><circle cx="9" cy="16" r="1.7"/></svg>',
     check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     img: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>',
+    spark: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
     x: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     xs: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -1063,6 +1069,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (ui.sheet.type === 'toList') return renderToListSheet();
     if (ui.sheet.type === 'vsug') return renderVorratSheet();
     if (['pick', 'plan', 'entry', 'move', 'when'].includes(ui.sheet.type)) return renderPlanSheets();
+    if (ui.sheet.type === 'fill') return renderFill();
     if (ui.sheet.type === 'radd') {
       const ai = aiReady();
       const off = ai ? '' : ' disabled style="opacity:.45"';
@@ -2203,7 +2210,7 @@ Regeln:
     const mon = ui.week || L.mondayOf(today());
     const sun = L.addDays(mon, 6);
     // KW direkt in der Titelzeile: spart eine ganze Zeile
-    let h = `<header class="top wrap"><h1>Plan</h1><div class="weekbar"><button class="icon-btn" data-act="pprev" aria-label="Woche davor">${ICON.back}</button><button class="wk" data-act="pnow">KW ${L.isoWeek(mon)} · ${L.shortDate(mon)}–${L.shortDate(sun)}</button><button class="icon-btn flip" data-act="pnext" aria-label="Woche danach">${ICON.back}</button></div></header><main class="wrap">`;
+    let h = `<header class="top wrap"><h1>Plan</h1>${aiReady() ? `<button class="icon-btn" data-act="pfill" aria-label="Woche füllen">${ICON.spark}</button>` : ''}<div class="weekbar"><button class="icon-btn" data-act="pprev" aria-label="Woche davor">${ICON.back}</button><button class="wk" data-act="pnow">KW ${L.isoWeek(mon)} · ${L.shortDate(mon)}–${L.shortDate(sun)}</button><button class="icon-btn flip" data-act="pnext" aria-label="Woche danach">${ICON.back}</button></div></header><main class="wrap">`;
     h += `<ul class="days">`;
     for (let i = 0; i < 7; i++) {
       const d = L.addDays(mon, i);
@@ -2228,6 +2235,124 @@ Regeln:
     return h + '</ul></main>';
   }
 
+  // ---------- Woche füllen (KI) ----------
+  function freeSlots() {
+    const mon = ui.week || L.mondayOf(today());
+    const out = [];
+    for (let i = 0; i < 7; i++) {
+      const d = L.addDays(mon, i);
+      if (d < today()) continue;
+      for (const s of slotsFor(d)) if (!entryAt(d, s)) out.push({ date: d, slot: s });
+    }
+    return out;
+  }
+  function openFill(slots, single) {
+    if (!slots.length) { showToast('In dieser Woche ist schon alles geplant'); return; }
+    if (!liveRecipes().length) { showToast('Erst ein paar Rezepte anlegen'); return; }
+    ui.sheet = { type: 'fill', slots, single, wish: ui.fillWish || '', pantry: true, step: single ? 'busy' : 'ask', props: null, err: null };
+    render(single ? null : { sel: '#fillWish', pos: 'end' });
+    if (single) fillRun();
+  }
+  function syncFill() {
+    const sh = ui.sheet; const w = document.getElementById('fillWish');
+    if (w) { sh.wish = w.value; ui.fillWish = w.value; }
+    const c = document.getElementById('fillPantry'); if (c) sh.pantry = c.checked;
+  }
+  function renderFill() {
+    const sh = ui.sheet;
+    const n = sh.slots.length;
+    let h = '';
+    if (sh.step === 'busy') h = `<h3>Einen Moment</h3><p class="aibusy"><span class="spin"></span>Gemini plant ${n === 1 ? slotTitle(sh.slots[0].date, sh.slots[0].slot) : n + ' Mahlzeiten'} …</p>`;
+    else if (sh.step === 'ask') {
+      h = `<h3>Woche füllen · ${n} ${n === 1 ? 'Mahlzeit' : 'Mahlzeiten'} frei</h3><div class="form" style="padding:0 22px">`;
+      h += `<p class="sheetnote" style="padding:0;margin:4px 0 10px">${esc(sh.slots.map(x => L.DAYS[L.weekday(x.date)] + (slotsFor(x.date).length > 1 ? ' ' + SLOT_NAME[x.slot] : '')).join(', '))}</p>`;
+      h += `<textarea class="field" id="fillWish" rows="2" placeholder="Wünsche (optional), z. B. einmal Fisch, Freitag schnell, Samstag Gäste">${esc(sh.wish)}</textarea>`;
+      h += `<label class="chk"><input type="checkbox" id="fillPantry" ${sh.pantry ? 'checked' : ''}> Was im Vorrat ist, bevorzugt verwenden</label>`;
+      h += aiErrBox() + `<button class="btn wide" data-act="fillgo">Vorschlagen</button></div>`;
+    } else {
+      const on = sh.props.filter(p => p.on).length;
+      h = `<h3>${sh.single ? 'Vorschlag' : 'Vorschlag für die Woche'}</h3><ul class="rows fillrows">`;
+      sh.props.forEach((p, i) => {
+        const r = recipeById(p.rid);
+        const sides = p.sides.map(id => recipeById(id)?.title).filter(Boolean);
+        h += `<li class="row ${p.on ? '' : 'unsel'}" data-fillrow="${i}"><span class="handle off"></span><button class="cb"><span class="box">${p.on ? ICON.check : ''}</span></button><span class="tl-txt"><small class="fillwhen">${esc(slotTitle(p.date, p.slot))}</small>${esc(r.title)}${sides.length ? ` <span class="ps">+ ${esc(sides.join(', '))}</span>` : ''}${p.reason ? `<small class="fillwhy">${esc(p.reason)}</small>` : ''}</span></li>`;
+      });
+      h += `</ul><div class="form" style="padding:6px 22px 0"><button class="btn wide" data-act="filldo" ${on ? '' : 'disabled'}>${on} ${on === 1 ? 'Mahlzeit' : 'Mahlzeiten'} einplanen</button><button class="btn ghost wide" data-act="${sh.single ? 'pki' : 'fillback'}" style="margin-top:8px">Andere Vorschläge</button></div>`;
+    }
+    return `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop>${h}</div></div>`;
+  }
+  function fillPrompt(sh) {
+    const t = today();
+    const recs = liveRecipes().map(r => {
+      const lc = lastCooked(r.id);
+      return `${r.id} | ${r.title} | Tags: ${(r.tags || []).join(', ') || '–'} | ${r.time ? r.time + ' Min' : 'Zeit ?'}${r.fav ? ' | Favorit' : ''} | zuletzt: ${lc ? lc + ' (vor ' + Math.round((L.fromIso(t) - L.fromIso(lc)) / 864e5) + ' Tagen)' : 'nie/unbekannt'}`;
+    }).join('\n');
+    const mon = L.mondayOf(sh.slots[0].date);
+    const planned = state.plan.filter(e => e.date >= L.addDays(mon, -3) && e.date <= L.addDays(mon, 9))
+      .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot))
+      .map(e => `${e.date} ${L.DAYS[L.weekday(e.date)]} ${SLOT_NAME[e.slot]}: ${e.items.length ? e.items.map(i => i.title).join(' + ') : e.text}`).join('\n');
+    const slots = sh.slots.map(x => `${x.date}|${x.slot} (${L.DAYS[L.weekday(x.date)]} ${SLOT_NAME[x.slot]}${L.weekday(x.date) >= 5 ? ', Wochenende' : ''})`).join('\n');
+    const pantry = sh.pantry ? state.pantry.now.map(p => p.text).filter(Boolean).join(', ') : '';
+    return `Du planst das Essen einer Familie (2 Erwachsene, Kinder). Wähle für jede freie Mahlzeit ein Rezept AUS DER LISTE. Gib NUR JSON zurück:
+{"plan":[{"slot":"JJJJ-MM-TT|abend","rid":"…","sides":[],"reason":"…"}]}
+
+Freie Mahlzeiten (genau diese, jede genau einmal):
+${slots}
+
+Rezepte (id | Titel | Tags | Zeit | Favorit | zuletzt gekocht):
+${recs}
+
+Schon geplant rund um diese Woche:
+${planned || '(nichts)'}
+${pantry ? `\nGerade im Vorrat (gern verwenden): ${pantry}\n` : ''}${sh.wish ? `\nWünsche der Familie (haben Vorrang): ${sh.wish}\n` : ''}
+Regeln:
+- "rid" und "sides" nur mit ids aus der Liste. Kein Rezept zweimal in der Woche, auch nicht, wenn es schon geplant ist.
+- Rezepte mit dem Tag „Beilage“ nie als Hauptgericht, sondern nur in "sides" – und nur, wenn das Hauptgericht eine Beilage braucht (z. B. Rouladen mit Knödeln und Rosenkohl). Sonst "sides": [].
+- Werktags eher schnelle Gerichte (bis ca. 45 Minuten), Aufwendiges (ab 90 Minuten) am Wochenende.
+- Abwechslung: nicht zweimal hintereinander dasselbe (z. B. Pasta, Fleisch, Suppe). Was in den letzten 14 Tagen gekocht wurde, möglichst nicht wieder; Favoriten und lange nicht Gekochtes bevorzugen.
+- Gibt es weniger passende Rezepte als freie Mahlzeiten, lieber eine Mahlzeit weglassen als Unpassendes wählen.
+- "reason": sehr kurz auf Deutsch (höchstens 6 Wörter), z. B. „schnell, Freitag“ oder „nutzt die Linsen“.`;
+  }
+  async function fillRun() {
+    const sh = ui.sheet;
+    sh.step = 'busy'; sh.err = null; render(null);
+    const t0 = Date.now();
+    try {
+      const res = parseAiJson(await sync.fb.ai.generate({ prompt: fillPrompt(sh), images: [] }));
+      if (ui.sheet !== sh) return;
+      const want = new Set(sh.slots.map(x => x.date + '|' + x.slot));
+      const used = new Set(state.plan.filter(e => e.date >= L.mondayOf(sh.slots[0].date) && e.date <= L.addDays(L.mondayOf(sh.slots[0].date), 6)).flatMap(e => e.items.map(i => i.rid)));
+      const props = [];
+      for (const p of res.plan || []) {
+        const key = String(p.slot || ''); const r = recipeById(p.rid);
+        if (!want.has(key) || !r || r.deletedAt || (used.has(r.id) && !sh.single)) continue;
+        want.delete(key); used.add(r.id);
+        const [date, slot] = key.split('|');
+        const sides = [...new Set((p.sides || []).filter(id => id !== r.id && recipeById(id) && !recipeById(id).deletedAt))].slice(0, 2);
+        props.push({ date, slot, rid: r.id, sides, reason: String(p.reason || '').slice(0, 60), on: true });
+      }
+      if (!props.length) throw new Error('kein Rezept');
+      props.sort((a, b) => (a.date + (a.slot === 'abend' ? 1 : 0)).localeCompare(b.date + (b.slot === 'abend' ? 1 : 0)));
+      sh.props = props; sh.step = 'show'; render(null);
+    } catch (e) {
+      console.warn(e);
+      if (ui.sheet !== sh) return;
+      sh.step = 'ask'; sh.err = { text: /kein Rezept/.test(String(e && e.message)) ? 'Gemini hat keinen passenden Vorschlag gefunden.' : aiErrorText(e), detail: aiErrorDetail(e) + ` – nach ${Math.round((Date.now() - t0) / 1000)} s` };
+      render(null);
+    }
+  }
+  function fillApply() {
+    const sh = ui.sheet; const snap = snapshot();
+    const chosen = sh.props.filter(p => p.on);
+    for (const p of chosen) {
+      if (entryAt(p.date, p.slot)) continue;
+      const e = planRecipe({ date: p.date, slot: p.slot, rid: p.rid, portions: state.defaultPortions });
+      if (e) for (const sid of p.sides) planRecipe({ addTo: e.id, rid: sid });
+    }
+    ui.sheet = null; save(); render(null);
+    showToast(`${chosen.length} ${chosen.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'} eingeplant · Zutaten auf der Liste`, () => restore(snap));
+  }
+
   function pickList(sh) {
     const q = (sh.q || '').trim().toLowerCase();
     let list = liveRecipes();
@@ -2244,7 +2369,7 @@ Regeln:
       const target = sh.addTo ? entryById(sh.addTo) : null;
       let h = `<h3>${target ? (sh.swap ? 'Ersetzen in ' : 'Dazu für ') + slotTitle(target.date, target.slot) : slotTitle(sh.date, sh.slot)}</h3>`;
       h += `<input id="pq" class="field" type="search" placeholder="Rezept suchen oder Freitext" value="${esc(sh.q || '')}" autocomplete="off">`;
-      h += '<div class="chips">' + [['fav', '★ Favoriten'], ['long', 'Lange nicht gekocht'], ['all', 'Alle']].map(([v, l]) => `<button class="fchip ${sh.tab === v ? 'on' : ''}" data-ptab="${v}">${l}</button>`).join('') + `<button class="fchip" data-act="pki" style="opacity:.5">Vorschläge (KI)</button></div>`;
+      h += '<div class="chips">' + [['fav', '★ Favoriten'], ['long', 'Lange nicht gekocht'], ['all', 'Alle']].map(([v, l]) => `<button class="fchip ${sh.tab === v ? 'on' : ''}" data-ptab="${v}">${l}</button>`).join('') + (aiReady() && !target ? `<button class="fchip" data-act="pki">✨ Vorschlag</button>` : '') + '</div>';
       const q = (sh.q || '').trim();
       const list = pickList(sh);
       if (q && !list.some(r => r.title.toLowerCase() === q.toLowerCase())) {
@@ -2353,11 +2478,17 @@ Regeln:
       }
       return true;
     }
+    const fr = t.closest('[data-fillrow]');
+    if (fr) { const p = ui.sheet.props[+fr.dataset.fillrow]; p.on = !p.on; render(null); return true; }
     const act = t.closest('[data-act]'); if (!act) return false;
     const a = act.dataset.act;
     if (a === 'pprev' || a === 'pnext') { ui.week = L.addDays(ui.week || L.mondayOf(today()), a === 'pprev' ? -7 : 7); render(null); return true; }
     if (a === 'pnow') { ui.week = null; render(null); return true; }
-    if (a === 'pki') { showToast('KI-Vorschläge kommen mit dem Hosting'); return true; }
+    if (a === 'pki') { const sh = ui.sheet; openFill([{ date: sh.date, slot: sh.slot }], true); return true; }
+    if (a === 'pfill') { openFill(freeSlots(), false); return true; }
+    if (a === 'fillgo') { syncFill(); fillRun(); return true; }
+    if (a === 'filldo') { fillApply(); return true; }
+    if (a === 'fillback') { ui.sheet.step = 'ask'; ui.sheet.props = null; render(null); return true; }
     if (a === 'pfree') { const sh = ui.sheet; state.plan.push({ id: L.uid(), date: sh.date, slot: sh.slot, items: [], text: sh.q.trim(), portions: state.defaultPortions }); ui.sheet = null; save(); render(null); return true; }
     if (a === 'pnewrec') { const sh = ui.sheet; ui.afterSave = { date: sh.date, slot: sh.slot, addTo: sh.addTo }; ui.sheet = null; ui.page = 'redit'; ui.draft = draftFrom(null); ui.draft.title = sh.q.trim(); render({ sel: '#d_ingredients' }); return true; }
     if (a === 'pconv') { const e = entryById(ui.sheet.eid); ui.afterSave = { addTo: e.id }; ui.sheet = null; ui.page = 'redit'; ui.draft = draftFrom(null); ui.draft.title = e.text; render({ sel: '#d_ingredients' }); return true; }
