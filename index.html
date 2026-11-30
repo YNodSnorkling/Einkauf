@@ -415,16 +415,20 @@ body.typing .scr { padding-bottom: 0; }
       const m = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-ai.js`);
       return { m, ai: m.getAI(app, { backend: new m.GoogleAIBackend(), useLimitedUseAppCheckTokens: !!cfg.recaptchaKey }) };
     })().catch(e => { aiP = null; throw e; }));
-    async function generate({ prompt, images = [], url = false }) {
+    async function generate({ prompt, images = [], url = false, models }) {
       const { m, ai } = await aiBase();
       let last;
-      for (const name of AI_MODELS) {
+      for (const name of (models || AI_MODELS)) {
         try {
           const opts = { model: name };
-          if (url) opts.tools = [{ urlContext: {} }]; else opts.generationConfig = { responseMimeType: 'application/json' };
+          if (url) opts.tools = [{ urlContext: {} }]; else if (!models) opts.generationConfig = { responseMimeType: 'application/json' };
           const model = m.getGenerativeModel(ai, opts);
-          const r = await model.generateContent([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
-          return r.response.text();
+          // gestreamt: die Verbindung bleibt aktiv, auch wenn Gemini länger braucht (Safari bricht stille Anfragen nach ~60 s ab)
+          const r = await model.generateContentStream([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
+          let out = '';
+          for await (const c of r.stream) { try { out += c.text(); } catch (e) { /* Teil ohne Text */ } }
+          if (!out) out = (await r.response).text();
+          return out;
         } catch (e) {
           last = e; console.warn('Gemini', name, e);
           if (!/not.?found|404|not supported|unsupported|billing|quota|429|exhausted/i.test(String(e && e.message))) break;
@@ -1122,6 +1126,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       h += `<div class="sec"><h2>Konto</h2><p>Angemeldet als ${esc(sync.user.email || '')}</p><button class="btn ghost" data-act="logout">Abmelden</button>`;
       if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
+      if (sync.fb && sync.fb.ai) h += `<p>KI (Gemini): ${esc(ui.aiTest || 'noch nicht getestet')}</p><button class="btn ghost" data-act="aitest">KI testen</button>`;
       h += '</div>';
     }
     if (sync.mode === 'claude' && sync.ready) h += '<div class="sec"><h2>Umzug</h2><p>Alle Daten (Liste, Plan, Rezepte mit Fotos, Vorrat, Märkte, Kategorien) als Datei sichern – für die eigene Website.</p><button class="btn" data-act="export">Alles exportieren</button></div>';
@@ -1293,6 +1298,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     const a = act.dataset.act;
     if (a === 'unsort') { e.stopPropagation(); state.sortMarket = null; save(); render(null); return; }
     if (a === 'sort') { activeId = null; ui.sheet = { type: 'sort' }; render(null); return; }
+    if (a === 'aitest') { aiTest(); return; }
     if (a === 'closeSheet') { ui.sheet = null; render(null); return; }
     if (a === 'settings') { activeId = null; ui.page = 'settings'; ui.editMarket = null; ui.confirmDel = false; render(null); return; }
     if (a === 'back') {
@@ -1857,6 +1863,7 @@ Regeln:
   }
   async function aiImport({ text, files }) {
     if (!aiReady()) { showToast('KI gibt es nur in der eigenen Website-Version'); return; }
+    const t0 = Date.now();
     ui.sheet = { type: 'aibusy', msg: files ? (files.length > 1 ? `Gemini liest ${files.length} Fotos …` : 'Gemini liest das Foto …') : 'Gemini liest das Rezept …' };
     render(null);
     try {
@@ -1893,9 +1900,19 @@ Regeln:
       showToast(drafts.length > 1 ? `${drafts.length} Rezepte erkannt – bitte prüfen und speichern` : (res.note ? 'Bitte prüfen: ' + String(res.note).slice(0, 140) : 'Erkannt – bitte kurz prüfen und speichern'));
     } catch (e) {
       console.warn(e);
-      const err = { text: aiErrorText(e), detail: aiErrorDetail(e) };
+      const err = { text: aiErrorText(e), detail: aiErrorDetail(e) + ` – nach ${Math.round((Date.now() - t0) / 1000)} s` };
       ui.sheet = text ? { type: 'aitext', text, err } : { type: 'aierr', err };
       render(null);
+    }
+  }
+  async function aiTest() {
+    const out = [];
+    ui.aiTest = 'teste …'; render(null);
+    for (const m of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+      const t0 = Date.now();
+      try { const r = await sync.fb.ai.generate({ prompt: 'Antworte nur mit: OK', models: [m] }); out.push(`${m}: ${String(r).trim().slice(0, 20)} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
+      catch (e) { out.push(`${m}: FEHLER nach ${((Date.now() - t0) / 1000).toFixed(1)} s – ${aiErrorDetail(e)}`); }
+      ui.aiTest = out.join(' | '); render(null);
     }
   }
   function openAiDraft(d) {
