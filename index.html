@@ -425,7 +425,8 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
       }),
     };
     // KI (Gemini über Firebase AI Logic) – wird erst bei Bedarf geladen
-    const AI_MODELS = cfg.aiModels || ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+    // mehrere Modelle: ist eins überlastet, nimmt die App das nächste (jedes hat eigene Kapazität)
+    const AI_MODELS = cfg.aiModels || ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
     let aiP = null, appCheckDone = false;
     const aiBase = () => aiP || (aiP = (async () => {
       if (cfg.recaptchaKey && !appCheckDone) {
@@ -456,7 +457,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
             return out;
           } catch (e) {
             last = e; console.warn('Gemini', name, attempt, e);
-            if (busy(e) && attempt === 0) { await new Promise(r => setTimeout(r, 2500)); continue; }
+            if (busy(e) && attempt === 0 && name === (models || AI_MODELS)[0]) { await new Promise(r => setTimeout(r, 1500)); continue; }
             break;
           }
         }
@@ -465,7 +466,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
       throw last;
     }
     window.__fbResolve({
-      ai: { generate },
+      ai: { generate, models: AI_MODELS },
       db,
       user: () => auth.currentUser,
       onUser: cb => au.onAuthStateChanged(auth, cb),
@@ -1960,7 +1961,7 @@ Regeln:
   async function aiTest() {
     const out = [];
     ui.aiTest = 'teste …'; render(null);
-    for (const m of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+    for (const m of (sync.fb.ai.models || ['gemini-3.8-flash', 'gemini-3.5-flash-lite'])) {
       const t0 = Date.now();
       try { const r = await sync.fb.ai.generate({ prompt: 'Antworte nur mit: OK', images: [], models: [m] }); out.push(`${m}: ${String(r).trim().slice(0, 20)} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
       catch (e) { out.push(`${m}: FEHLER nach ${((Date.now() - t0) / 1000).toFixed(1)} s – ${aiErrorDetail(e)}`); }
