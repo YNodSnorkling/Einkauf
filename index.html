@@ -370,6 +370,13 @@ body.typing .scr { padding-bottom: 0; }
 .fillwhen { color: var(--muted); font-size: 12.5px; }
 .fillwhy { color: var(--dim); font-size: 12.5px; }
 .vsugopen { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+/* Sheets folgen dem sichtbaren Bereich (iPhone-Tastatur) */
+.scrim { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100%); }
+.sheet { max-height: calc(var(--vvh, 100vh) * .9); }
+html.kb .sheet { padding-bottom: 12px; }
+html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
+.sheet .form .field { width: 100%; margin: 4px 0; }
+.sheet .form .chk { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -2293,7 +2300,7 @@ Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus d
     if (!slots.length) { showToast('In dieser Woche ist schon alles geplant'); return; }
     if (!liveRecipes().length) { showToast('Erst ein paar Rezepte anlegen'); return; }
     ui.sheet = { type: 'fill', slots, single, wish: ui.fillWish || '', pantry: true, step: single ? 'busy' : 'ask', props: null, err: null };
-    render(single ? null : { sel: '#fillWish', pos: 'end' });
+    render(null);
     if (single) fillRun();
   }
   function syncFill() {
@@ -3070,6 +3077,24 @@ Regeln:
   // Beim Tippen (Tastatur offen) die Reiter-Leiste ausblenden, damit mehr von der Liste sichtbar bleibt
   const isField = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(el.type)));
   document.addEventListener('focusin', e => { if (isField(e.target)) document.body.classList.add('typing'); });
+  // iPhone-Tastatur: Fenster (Sheets) an den sichtbaren Bereich über der Tastatur anpassen
+  function fitViewport() {
+    const vv = window.visualViewport; if (!vv) return;
+    const st = document.documentElement.style;
+    st.setProperty('--vvh', Math.round(vv.height) + 'px');
+    st.setProperty('--vvt', Math.round(vv.offsetTop) + 'px');
+    const kb = window.innerHeight - vv.height > 120;
+    document.documentElement.classList.toggle('kb', kb);
+    if (kb) {
+      const a = document.activeElement;
+      if (a && isField(a) && a.closest('.sheet')) a.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', fitViewport);
+    visualViewport.addEventListener('scroll', fitViewport);
+    fitViewport();
+  }
   document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 60));
   render(null);
   window.__app = { get state() { return state; } };
