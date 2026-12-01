@@ -369,6 +369,7 @@ body.typing .scr { padding-bottom: 0; }
 .fillrows .tl-txt { display: flex; flex-direction: column; line-height: 1.3; padding: 6px 0; }
 .fillwhen { color: var(--muted); font-size: 12.5px; }
 .fillwhy { color: var(--dim); font-size: 12.5px; }
+.vsugopen { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -1329,7 +1330,10 @@ if (typeof module !== 'undefined') module.exports = Logic;
         if (ui.aiQueue && ui.aiQueue.length) { openAiDraft(ui.aiQueue.shift()); return; }
         ui.page = ui.draft && ui.draft.id ? 'recipe' : null; ui.draft = null;
       }
-      else if (ui.editMarket) { ui.editMarket = null; ui.confirmDel = false; } else ui.page = null;
+      else if (ui.editMarket) { ui.editMarket = null; ui.confirmDel = false; } else {
+        if (ui.page === 'recipe' && ui.returnSheet) { ui.sheet = ui.returnSheet; ui.returnSheet = null; }
+        ui.page = null;
+      }
       render(null); return;
     }
     if (a === 'toggleDone') { state.doneOpen = !state.doneOpen; save(); render(null); return; }
@@ -2626,7 +2630,7 @@ Regeln:
     let h = '<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop><h3>Was kochen wir damit?</h3>';
     if (!list.length) h += `<p class="sheetnote">Keines eurer Rezepte nutzt etwas aus „Gerade da“.${aiReady() ? ' Gemini hat aber sicher eine Idee:' : ''}</p>`;
     for (const s of list) {
-      h += `<div class="vsug">${thumb(s.r.id, s.r.title, 'pthumb')}<div class="vsugt"><b>${esc(s.r.title)}</b><span>nutzt ${esc(s.used.map(i => i.name).join(', '))}</span>${s.missing.length ? `<span class="dimt">fehlt: ${esc(s.missing.map(i => i.name).join(', '))}</span>` : '<span class="ok">alles da</span>'}</div><button class="btn slim" data-vplan="${s.r.id}">Einplanen</button></div>`;
+      h += `<div class="vsug"><div class="vsugopen" data-vopen="${s.r.id}">${thumb(s.r.id, s.r.title, 'pthumb')}<div class="vsugt"><b>${esc(s.r.title)}</b><span>nutzt ${esc(s.used.map(i => i.name).join(', '))}</span>${s.missing.length ? `<span class="dimt">fehlt: ${esc(s.missing.map(i => i.name).join(', '))}</span>` : '<span class="ok">alles da</span>'}</div></div><button class="btn slim" data-vplan="${s.r.id}">Einplanen</button></div>`;
     }
     if (list.length) h += '<p class="sheetnote">Vorschläge aus euren eigenen Rezepten.</p>';
     if (aiReady()) h += renderVorratAi();
@@ -2638,7 +2642,7 @@ Regeln:
     const a = ui.sheet.ai;
     let h = '<h3>Neue Ideen von Gemini</h3>';
     for (const [i, d] of a.ideas.entries()) {
-      h += `<div class="vsug"><div class="vsugt"><b>${esc(d.title)}</b>${d.desc ? `<span>${esc(d.desc)}</span>` : ''}<span>nutzt ${esc((d.uses || []).join(', ') || '–')}${d.time ? ' · ' + fmtDur(d.time) : ''}</span>${(d.missing || []).length ? `<span class="dimt">fehlt: ${esc(d.missing.join(', '))}</span>` : '<span class="ok">alles da</span>'}</div><button class="btn slim ghost" data-videa="${i}">Rezept</button></div>`;
+      h += `<div class="vsug"><div class="vsugt vsugopen" data-videa="${i}"><b>${esc(d.title)}</b>${d.desc ? `<span>${esc(d.desc)}</span>` : ''}<span>nutzt ${esc((d.uses || []).join(', ') || '–')}${d.time ? ' · ' + fmtDur(d.time) : ''}</span>${(d.missing || []).length ? `<span class="dimt">fehlt: ${esc(d.missing.join(', '))}</span>` : '<span class="ok">alles da</span>'}</div><button class="btn slim ghost" data-videa="${i}">Rezept</button></div>`;
     }
     if (a.step === 'busy') return h + '<p class="aibusy"><span class="spin"></span>Gemini überlegt …</p>';
     h += `<div class="form" style="padding:0 22px 6px">`;
@@ -2711,6 +2715,8 @@ Regeln:
       if (p.text.trim()) showToast(sec === 'now' ? `${p.text} aufgebraucht` : `${p.text} entfernt`, () => { state.pantry[sec].splice(i, 0, p); save(); render(null); });
       return true;
     }
+    const vo = t.closest('[data-vopen]');
+    if (vo) { ui.returnSheet = ui.sheet; ui.sheet = null; ui.page = 'recipe'; ui.rid = vo.dataset.vopen; ui.rport = null; render(null); document.querySelector('.page')?.scrollTo(0, 0); return true; }
     const vp = t.closest('[data-vplan]');
     if (vp) { ui.sheet = { type: 'when', rid: vp.dataset.vplan }; render(null); return true; }
     const act = t.closest('[data-act="vsuggest"]');
