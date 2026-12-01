@@ -439,21 +439,28 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
     async function generate({ prompt, images = [], url = false, models }) {
       const { m, ai } = await aiBase();
       let last;
+      const busy = e => /\b50[0-4]\b|high demand|overloaded|unavailable|try again later|internal error|deadline/i.test(String(e && e.message));
+      const other = e => /not.?found|404|not supported|unsupported|billing|quota|429|exhausted/i.test(String(e && e.message));
       for (const name of (models || AI_MODELS)) {
-        try {
-          const opts = { model: name };
-          if (url) opts.tools = [{ urlContext: {} }]; else if (!models) opts.generationConfig = { responseMimeType: 'application/json' };
-          const model = m.getGenerativeModel(ai, opts);
-          // gestreamt: die Verbindung bleibt aktiv, auch wenn Gemini länger braucht (Safari bricht stille Anfragen nach ~60 s ab)
-          const r = await model.generateContentStream([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
-          let out = '';
-          for await (const c of r.stream) { try { out += c.text(); } catch (e) { /* Teil ohne Text */ } }
-          if (!out) out = (await r.response).text();
-          return out;
-        } catch (e) {
-          last = e; console.warn('Gemini', name, e);
-          if (!/not.?found|404|not supported|unsupported|billing|quota|429|exhausted/i.test(String(e && e.message))) break;
+        // bei Überlastung (500/503) kurz warten und nochmal, dann das nächste Modell
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const opts = { model: name };
+            if (url) opts.tools = [{ urlContext: {} }]; else if (!models) opts.generationConfig = { responseMimeType: 'application/json' };
+            const model = m.getGenerativeModel(ai, opts);
+            // gestreamt: die Verbindung bleibt aktiv, auch wenn Gemini länger braucht (Safari bricht stille Anfragen nach ~60 s ab)
+            const r = await model.generateContentStream([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
+            let out = '';
+            for await (const c of r.stream) { try { out += c.text(); } catch (e) { /* Teil ohne Text */ } }
+            if (!out) out = (await r.response).text();
+            return out;
+          } catch (e) {
+            last = e; console.warn('Gemini', name, attempt, e);
+            if (busy(e) && attempt === 0) { await new Promise(r => setTimeout(r, 2500)); continue; }
+            break;
+          }
         }
+        if (!busy(last) && !other(last)) break;
       }
       throw last;
     }
@@ -1897,6 +1904,7 @@ Regeln:
     if (/SERVICE_DISABLED|API_DISABLED|has not been used|is disabled|not been enabled|api.?not.?enabled/i.test(m)) return 'Eine nötige Google-Schnittstelle ist noch nicht eingeschaltet.';
     if (/API_KEY|api key|referer/i.test(m)) return 'Der Firebase-Schlüssel darf Gemini nicht nutzen.';
     if (/quota|429|exhausted/i.test(m)) return 'KI-Kontingent gerade aufgebraucht – später nochmal versuchen.';
+    if (/\b50[0-4]\b|high demand|overloaded|unavailable/i.test(m)) return 'Gemini ist gerade überlastet – in ein paar Minuten nochmal probieren.';
     if (/kein Rezept|JSON/i.test(m)) return 'Konnte darin kein Rezept erkennen.';
     if (/fetch|network|offline|Failed to/i.test(m)) return 'Keine Verbindung – bitte später nochmal.';
     return 'Erkennen hat nicht geklappt: ' + m.slice(0, 140);
