@@ -463,7 +463,8 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
             const r = await model.generateContentStream([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
             let out = '';
             for await (const c of r.stream) { try { out += c.text(); } catch (e) { /* Teil ohne Text */ } }
-            if (!out) out = (await r.response).text();
+            // die zusammengesetzte Gesamtantwort ist verlässlicher als die einzelnen Stücke
+            try { const full = (await r.response).text(); if (full) out = full; } catch (e) { /* Stücke behalten */ }
             return out;
           } catch (e) {
             last = e; console.warn('Gemini', name, attempt, e);
@@ -1903,17 +1904,42 @@ Regeln:
 - Erfinde nichts dazu, was nicht im Rezept steht.`;
   }
   function parseAiJson(t) {
-    t = String(t || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
-    const a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a < 0 || b < a) throw new Error('kein Rezept');
-    return JSON.parse(t.slice(a, b + 1));
+    const raw = String(t || '');
+    t = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+    const a = t.indexOf('{');
+    if (a < 0) throw Object.assign(new Error('kein Rezept'), { raw });
+    t = t.slice(a);
+    const tryParse = x => { try { return JSON.parse(x); } catch (e) { try { return JSON.parse(x.replace(/,\s*([}\]])/g, '$1')); } catch (e2) { return undefined; } } };
+    const b = t.lastIndexOf('}');
+    let v = b > 0 ? tryParse(t.slice(0, b + 1)) : undefined;
+    if (v !== undefined) return v;
+    // abgeschnittene Antwort retten: am letzten vollständigen Objekt abschneiden und Klammern schließen
+    const ends = [];
+    for (let i = t.length - 1; i > 0 && ends.length < 60; i--) if (t[i] === '}') ends.push(i);
+    for (const e of ends) {
+      const part = t.slice(0, e + 1);
+      const stack = []; let inStr = false, esc = false;
+      for (const ch of part) {
+        if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+        if (ch === '"') inStr = true; else if (ch === '{' || ch === '[') stack.push(ch); else if (ch === '}' || ch === ']') stack.pop();
+      }
+      if (inStr) continue;
+      v = tryParse(part + stack.reverse().map(c => (c === '{' ? '}' : ']')).join(''));
+      if (v !== undefined) return v;
+    }
+    throw Object.assign(new Error('Antwort nicht lesbar (JSON)'), { raw });
+  }
+  // KI fragen und JSON lesen; ist die Antwort kaputt, einmal neu fragen
+  async function aiJson(req) {
+    try { return parseAiJson(await sync.fb.ai.generate(req)); }
+    catch (e) { if (!e || !('raw' in e)) throw e; console.warn('KI-Antwort unlesbar, neuer Versuch', e.raw); return parseAiJson(await sync.fb.ai.generate(req)); }
   }
   function aiErrBox() {
     const e = ui.sheet && ui.sheet.err; if (!e) return '';
     return `<div class="aierr"><b>${esc(e.text)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div>`;
   }
   function aiErrorDetail(e) {
-    const m = String((e && ((e.code ? e.code + ': ' : '') + (e.message || e))) || '');
+    const m = String((e && ((e.code ? e.code + ': ' : '') + (e.message || e))) || '') + (e && e.raw ? ' · Antwort begann mit: ' + String(e.raw).slice(0, 80) : '');
     return m.replace(/https?:\/\/\S+/g, '…').replace(/\s+/g, ' ').trim().slice(0, 400);
   }
   function aiErrorText(e) {
@@ -1923,7 +1949,8 @@ Regeln:
     if (/API_KEY|api key|referer/i.test(m)) return 'Der Firebase-Schlüssel darf Gemini nicht nutzen.';
     if (/quota|429|exhausted/i.test(m)) return 'KI-Kontingent gerade aufgebraucht – später nochmal versuchen.';
     if (/\b50[0-4]\b|high demand|overloaded|unavailable/i.test(m)) return 'Gemini ist gerade überlastet – in ein paar Minuten nochmal probieren.';
-    if (/kein Rezept|JSON/i.test(m)) return 'Konnte darin kein Rezept erkennen.';
+    if (/JSON|nicht lesbar/i.test(m)) return 'Gemini hat eine unvollständige Antwort geschickt – bitte nochmal probieren.';
+    if (/kein Rezept/i.test(m)) return 'Konnte darin kein Rezept erkennen.';
     if (/fetch|network|offline|Failed to/i.test(m)) return 'Keine Verbindung – bitte später nochmal.';
     return 'Erkennen hat nicht geklappt: ' + m.slice(0, 140);
   }
@@ -1943,8 +1970,7 @@ Regeln:
         if (m) { url = m[0]; prompt = aiPrompt(`Lies das Rezept auf dieser Webseite: ${url}`); }
         else prompt = aiPrompt('Hier ist ein eingefügter Rezepttext:\n-----\n' + text.slice(0, 30000) + '\n-----');
       }
-      const raw = await sync.fb.ai.generate({ prompt, images, url: !!url });
-      const res = parseAiJson(raw);
+      const res = await aiJson({ prompt, images, url: !!url });
       const list = (res.recipes || []).filter(r => r && (r.title || (r.ingredients || []).length));
       if (!list.length) throw new Error('kein Rezept');
       const drafts = list.map(r => {
@@ -2030,7 +2056,7 @@ ${keys.join('\n')}
 
 Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus der Liste. Tippfehler wohlwollend lesen. Was in keine Kategorie passt oder kein Supermarkt-Artikel ist (z. B. Baumarkt, Apotheke, Erledigungen): "sonstiges".`;
     try {
-      const res = parseAiJson(await sync.fb.ai.generate({ prompt, images: [] }));
+      const res = await aiJson({ prompt, images: [] });
       const ids = new Set(state.categories.map(c => c.id));
       let n = 0;
       for (const k of keys) {
@@ -2394,7 +2420,7 @@ Regeln:
     sh.step = 'busy'; sh.err = null; render(null);
     const t0 = Date.now();
     try {
-      const res = parseAiJson(await sync.fb.ai.generate({ prompt: fillPrompt(sh), images: [] }));
+      const res = await aiJson({ prompt: fillPrompt(sh), images: [] });
       if (ui.sheet !== sh) return;
       const want = new Set(sh.slots.map(x => x.date + '|' + x.slot));
       const used = new Set(state.plan.filter(e => e.date >= L.mondayOf(sh.slots[0].date) && e.date <= L.addDays(L.mondayOf(sh.slots[0].date), 6)).flatMap(e => e.items.map(i => i.rid)));
@@ -2706,7 +2732,7 @@ Regeln:
 - Alles auf Deutsch.`;
     const t0 = Date.now();
     try {
-      const res = parseAiJson(await sync.fb.ai.generate({ prompt, images: [] }));
+      const res = await aiJson({ prompt, images: [] });
       const ideas = (res.ideas || []).filter(d => d && d.title && (d.ingredients || []).length).slice(0, 3);
       if (!ideas.length) throw new Error('kein Rezept');
       if (ui.sheet !== sh) return;
