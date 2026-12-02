@@ -377,6 +377,9 @@ html.kb .sheet { padding-bottom: 12px; }
 html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .sheet .form .field { width: 100%; margin: 4px 0; }
 .sheet .form .chk { margin-top: 12px; }
+/* gut sichtbarer Cursor und aktive Zeile */
+.txt, .field, .add-input, input, textarea { caret-color: var(--accent); }
+.row.active { background: rgba(255,255,255,.05); }
 </style>
 </head>
 <body>
@@ -1005,11 +1008,11 @@ if (typeof module !== 'undefined') module.exports = Logic;
   function rowHtml(r, opts = {}) {
     const p = L.parseLine(r.text);
     const isActive = r.id === activeId;
-    const kind = r.done ? 'item' : p.kind;
+    const kind = r.done || isActive ? 'item' : p.kind; // beim Schreiben immer als Eintrag mit Kästchen
     const shown = kind === 'heading' && !isActive ? p.label : r.text;
     const cls = ['row', kind, r.done ? 'done' : '', isActive ? 'active' : ''].join(' ');
     const handle = `<span class="handle ${opts.noDrag || r.done ? 'off' : ''}" aria-label="Verschieben">${ICON.grip}</span>`;
-    const cb = `<button class="cb" ${p.kind === 'sep' && !r.done ? 'disabled' : ''} aria-label="Abhaken"><span class="box">${r.done ? ICON.check : ''}</span></button>`;
+    const cb = `<button class="cb" ${p.kind === 'sep' && !r.done && !isActive ? 'disabled' : ''} aria-label="Abhaken"><span class="box">${r.done ? ICON.check : ''}</span></button>`;
     const cat = state.sortMarket && !r.done && p.kind === 'item' ? `<button class="catbtn">${esc(catName(L.categorize(p.key, ovr(state.sortMarket))))}</button>` : '';
     const lab = rowLabel(r);
     return `<li class="${cls}" data-id="${r.id}">${handle}${cb}<div class="tcol ${lab ? 'haslab' : ''}"><textarea class="txt" rows="1" value="${esc(shown)}" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" spellcheck="false">${esc(shown)}</textarea>${lab ? `<span class="plab">${esc(lab)}</span>` : ''}</div>${cat}<button class="del" aria-label="Löschen">${ICON.x}</button></li>`
@@ -1180,11 +1183,19 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (i >= 0) state.rows.splice(i + 1, 0, r); else state.rows.splice(newIndex(), 0, r);
     return r;
   }
-  // Neue Einträge: von Hand ans Ende; in der sortierten Ansicht ganz nach oben,
-  // damit sie nicht in einen Überschrift-Block (z. B. Baumarkt) rutschen
+  // Neue Einträge ans Ende. In der sortierten Ansicht hinter den letzten Eintrag, der nicht
+  // zu einem Überschrift-Block (z. B. „Baumarkt:“) gehört, damit sie dort nicht hineinrutschen
   function newIndex() {
-    if (state.sortMarket) return 0;
-    return state.rows.map(x => x.done).lastIndexOf(false) + 1;
+    if (!state.sortMarket) return state.rows.map(x => x.done).lastIndexOf(false) + 1;
+    let inBlock = false, idx = 0;
+    state.rows.forEach((x, i) => {
+      if (x.done) return;
+      const k = L.parseLine(x.text).kind;
+      if (k === 'heading') { inBlock = true; return; }
+      if (k === 'sep') { inBlock = false; return; }
+      if (!inBlock) idx = i + 1;
+    });
+    return idx;
   }
   function commitRow(r) {
     if (r && r.text !== focusText) {
@@ -1327,7 +1338,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     const row = t.closest('.row');
     if (row) {
       const r = rowById(row.dataset.id); if (!r) return;
-      if (t.closest('.cb')) { toggleDone(r); return; }
+      if (t.closest('.cb')) { if (!r.done && L.parseLine(r.text).kind !== 'item') return; toggleDone(r); return; }
       if (t.closest('.del')) { deleteRow(r); return; }
       if (t.closest('.catbtn')) { commitRow(r); ui.sheet = { type: 'cat', id: r.id }; render(null); return; }
       return;
@@ -1404,7 +1415,8 @@ if (typeof module !== 'undefined') module.exports = Logic;
       app.querySelectorAll('.row.active').forEach(el => el.classList.remove('active'));
       const el = inp.closest('.row'); el.classList.add('active');
       const p = L.parseLine(r.text);
-      if (p.kind === 'heading') inp.value = r.text;
+      if (p.kind === 'heading') { inp.value = r.text; el.classList.remove('heading'); el.classList.add('item'); }
+      const cb0 = el.querySelector('.cb'); if (cb0) cb0.disabled = false;
       if (prevActive) app.querySelectorAll('.sugg').forEach(s => s.remove());
     }
   });
@@ -1445,9 +1457,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (inp.tagName === 'TEXTAREA') fitHeight(inp);
     r.text = inp.value;
     const p = L.parseLine(r.text);
-    el.classList.toggle('heading', p.kind === 'heading');
-    el.classList.toggle('item', p.kind !== 'heading');
-    const cb = el.querySelector('.cb'); if (cb) cb.disabled = p.kind === 'sep';
+    // Überschrift wird erst nach Enter bzw. beim Verlassen daraus (Text endet mit „:“)
     // Vorschläge aktualisieren
     const next = el.nextElementSibling;
     if (next && next.classList.contains('sugg')) next.remove();
