@@ -395,6 +395,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
+<script>window.__build = '02.12. 21:40';</script>
 <script type="module">
   const VER = '13.2.0';
   const cfg = {
@@ -468,6 +469,15 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
             return out;
           } catch (e) {
             last = e; console.warn('Gemini', name, attempt, e);
+            // Safari stolpert manchmal über den Datenstrom: dann dieselbe Anfrage ohne Stream
+            if (/JSON|parse/i.test(String(e && e.message)) && !e.__noStream) {
+              try {
+                const opts2 = { model: name };
+                if (url) opts2.tools = [{ urlContext: {} }]; else if (!models) opts2.generationConfig = { responseMimeType: 'application/json' };
+                const r2 = await m.getGenerativeModel(ai, opts2).generateContent([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
+                return r2.response.text();
+              } catch (e2) { e2.__noStream = true; last = e2; console.warn('Gemini ohne Stream', name, e2); }
+            }
             if (busy(e) && attempt === 0 && name === (models || AI_MODELS)[0]) { await new Promise(r => setTimeout(r, 1500)); continue; }
             break;
           }
@@ -1176,6 +1186,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       h += `<div class="sec"><h2>Konto</h2><p>Angemeldet als ${esc(sync.user.email || '')}</p><button class="btn ghost" data-act="logout">Abmelden</button>`;
       if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
+      h += `<p class="dimt">App-Version ${esc(window.__build || '–')}</p>`;
       if (sync.fb && sync.fb.ai) h += `<p>KI (Gemini): ${esc(ui.aiTest || 'noch nicht getestet')}</p><button class="btn ghost" data-act="aitest">KI testen</button>`;
       h += '</div>';
     }
@@ -1940,7 +1951,7 @@ Regeln:
   }
   function aiErrorDetail(e) {
     const m = String((e && ((e.code ? e.code + ': ' : '') + (e.message || e))) || '') + (e && e.raw ? ' · Antwort begann mit: ' + String(e.raw).slice(0, 80) : '');
-    return m.replace(/https?:\/\/\S+/g, '…').replace(/\s+/g, ' ').trim().slice(0, 400);
+    return (m + ' · v' + (window.__build || '?')).replace(/https?:\/\/\S+/g, '…').replace(/\s+/g, ' ').trim().slice(0, 400);
   }
   function aiErrorText(e) {
     const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || '');
