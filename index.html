@@ -380,6 +380,13 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 /* gut sichtbarer Cursor und aktive Zeile */
 .txt, .field, .add-input, input, textarea { caret-color: var(--accent); }
 .row.active { background: rgba(255,255,255,.05); }
+/* sortierte Ansicht: beim Schreiben Kästchen wie bei einer Zeile */
+.add .addbox { display: none; width: 66px; padding-left: 30px; place-items: center; flex: none; }
+.add .addbox .box { width: 18px; height: 18px; border: 2px solid rgba(241,243,244,.78); border-radius: 2px; }
+.add:focus-within .plus { display: none; }
+.add:focus-within .addbox { display: grid; }
+.add:focus-within { background: rgba(255,255,255,.05); color: var(--text); }
+.add-input { padding-left: 12px; }
 </style>
 </head>
 <body>
@@ -1049,7 +1056,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       const act = activeId && rowById(activeId);
       if (act && !act.done && !shown.has(act.id)) h += rowHtml(act, { noDrag: true });
       h += '</ul>';
-      h += `<div class="add" data-id="__add"><span class="plus">${ICON.plus}</span><input id="addInput" class="add-input txt-add" placeholder="Listeneintrag" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"></div>`;
+      h += `<div class="add" data-id="__add"><span class="plus">${ICON.plus}</span><span class="addbox"><span class="box"></span></span><input id="addInput" class="add-input txt-add" placeholder="Listeneintrag" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"></div>`;
       h += addSuggHtml();
     } else {
       h += '<ul class="rows" id="open">' + openRows().map(r => rowHtml(r)).join('') + '</ul>';
