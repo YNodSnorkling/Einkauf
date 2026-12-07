@@ -387,6 +387,10 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .add:focus-within .addbox { display: grid; }
 .add:focus-within { background: rgba(255,255,255,.05); color: var(--text); }
 .add-input { padding-left: 12px; }
+.newtag { display: inline-block; font-size: 11px; font-weight: 600; color: #1e2030; background: var(--accent); border-radius: 8px; padding: 1px 6px; margin-left: 4px; vertical-align: 2px; }
+.ailog { list-style: none; padding: 0; margin: 4px 0 0; font-size: 12px; color: var(--muted); user-select: text; -webkit-user-select: text; }
+.ailog li { padding: 3px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+.ailog li.bad { color: #ff9c8a; }
 </style>
 </head>
 <body>
@@ -395,7 +399,69 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '02.12. 21:40';</script>
+<script>window.__build = '07.12. 09:21';</script>
+<script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
+// Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
+// Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
+window.__makeAiCall = function (aiBase) {
+  // einfaches Schema der App ({type, props, optional, items, enum}) → Schema der Firebase-Bibliothek
+  function toSchema(S, d) {
+    switch (d.type) {
+      case 'object': {
+        const properties = {};
+        for (const [k, v] of Object.entries(d.props)) properties[k] = toSchema(S, v);
+        return S.object({ properties, optionalProperties: d.optional || [] });
+      }
+      case 'array': return S.array({ items: toSchema(S, d.items) });
+      case 'integer': return S.integer();
+      case 'number': return S.number();
+      case 'boolean': return S.boolean();
+      default: return d.enum ? S.enumString({ enum: d.enum }) : S.string();
+    }
+  }
+  // Rückfall, falls die Bibliothek keinen Schema-Baukasten hat: das gleiche Schema als schlichtes Objekt
+  function rawSchema(d) {
+    switch (d.type) {
+      case 'object': {
+        const properties = {};
+        for (const [k, v] of Object.entries(d.props)) properties[k] = rawSchema(v);
+        return { type: 'OBJECT', properties, required: Object.keys(d.props).filter(k => !(d.optional || []).includes(k)) };
+      }
+      case 'array': return { type: 'ARRAY', items: rawSchema(d.items) };
+      case 'integer': return { type: 'INTEGER' };
+      case 'number': return { type: 'NUMBER' };
+      case 'boolean': return { type: 'BOOLEAN' };
+      default: return d.enum ? { type: 'STRING', format: 'enum', enum: d.enum } : { type: 'STRING' };
+    }
+  }
+  return async function call({ model, prompt, images = [], schema = null, url = false, thinking = null, timeout = 45000 }) {
+    const { m, ai } = await aiBase();
+    const generationConfig = {};
+    if (schema) {
+      generationConfig.responseMimeType = 'application/json';
+      try { generationConfig.responseSchema = toSchema(m.Schema, schema); } catch (e) { generationConfig.responseSchema = rawSchema(schema); }
+    }
+    if (thinking) generationConfig.thinkingConfig = { thinkingLevel: (m.ThinkingLevel && m.ThinkingLevel[thinking]) || thinking };
+    const params = { model, generationConfig };
+    if (url) params.tools = [{ urlContext: {} }];
+    const gm = m.getGenerativeModel(ai, params, { timeout });
+    const parts = [prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))];
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer;
+    // eigene Zeitgrenze zusätzlich zur Bibliothek, falls die Verbindung einfach hängen bleibt
+    const guard = new Promise((_, rej) => {
+      timer = setTimeout(() => {
+        if (ctl) ctl.abort();
+        rej(Object.assign(new Error('timeout nach ' + Math.round(timeout / 1000) + ' s'), { code: 'timeout' }));
+      }, timeout + 2000);
+    });
+    try {
+      const r = await Promise.race([gm.generateContent(parts, ctl ? { signal: ctl.signal, timeout } : undefined), guard]);
+      return r.response.text();
+    } finally { clearTimeout(timer); }
+  };
+};
+</script>
 <script type="module">
   const VER = '13.2.0';
   const cfg = {
@@ -435,9 +501,8 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
           e => error && error(err(e))),
       }),
     };
-    // KI (Gemini über Firebase AI Logic) – wird erst bei Bedarf geladen
-    // mehrere Modelle: ist eins überlastet, nimmt die App das nächste (jedes hat eigene Kapazität)
-    const AI_MODELS = cfg.aiModels || ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+    // KI (Gemini über Firebase AI Logic) – nur der reine Aufruf. Welche Aufgabe welches Modell,
+    // Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
     let aiP = null, appCheckDone = false;
     const aiBase = () => aiP || (aiP = (async () => {
       if (cfg.recaptchaKey && !appCheckDone) {
@@ -448,46 +513,9 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
       const m = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-ai.js`);
       return { m, ai: m.getAI(app, { backend: new m.GoogleAIBackend(), useLimitedUseAppCheckTokens: !!cfg.recaptchaKey }) };
     })().catch(e => { aiP = null; throw e; }));
-    async function generate({ prompt, images = [], url = false, models }) {
-      const { m, ai } = await aiBase();
-      let last;
-      const busy = e => /\b50[0-4]\b|high demand|overloaded|unavailable|try again later|internal error|deadline/i.test(String(e && e.message));
-      const other = e => /not.?found|404|not supported|unsupported|billing|quota|429|exhausted/i.test(String(e && e.message));
-      for (const name of (models || AI_MODELS)) {
-        // bei Überlastung (500/503) kurz warten und nochmal, dann das nächste Modell
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const opts = { model: name };
-            if (url) opts.tools = [{ urlContext: {} }]; else if (!models) opts.generationConfig = { responseMimeType: 'application/json' };
-            const model = m.getGenerativeModel(ai, opts);
-            // gestreamt: die Verbindung bleibt aktiv, auch wenn Gemini länger braucht (Safari bricht stille Anfragen nach ~60 s ab)
-            const r = await model.generateContentStream([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
-            let out = '';
-            for await (const c of r.stream) { try { out += c.text(); } catch (e) { /* Teil ohne Text */ } }
-            // die zusammengesetzte Gesamtantwort ist verlässlicher als die einzelnen Stücke
-            try { const full = (await r.response).text(); if (full) out = full; } catch (e) { /* Stücke behalten */ }
-            return out;
-          } catch (e) {
-            last = e; console.warn('Gemini', name, attempt, e);
-            // Safari stolpert manchmal über den Datenstrom: dann dieselbe Anfrage ohne Stream
-            if (/JSON|parse/i.test(String(e && e.message)) && !e.__noStream) {
-              try {
-                const opts2 = { model: name };
-                if (url) opts2.tools = [{ urlContext: {} }]; else if (!models) opts2.generationConfig = { responseMimeType: 'application/json' };
-                const r2 = await m.getGenerativeModel(ai, opts2).generateContent([prompt, ...images.map(i => ({ inlineData: { data: i.data, mimeType: i.mime } }))]);
-                return r2.response.text();
-              } catch (e2) { e2.__noStream = true; last = e2; console.warn('Gemini ohne Stream', name, e2); }
-            }
-            if (busy(e) && attempt === 0 && name === (models || AI_MODELS)[0]) { await new Promise(r => setTimeout(r, 1500)); continue; }
-            break;
-          }
-        }
-        if (!busy(last) && !other(last)) break;
-      }
-      throw last;
-    }
+    const call = window.__makeAiCall(aiBase);
     window.__fbResolve({
-      ai: { generate, models: AI_MODELS },
+      ai: { call },
       db,
       user: () => auth.currentUser,
       onUser: cb => au.onAuthStateChanged(auth, cb),
@@ -1188,6 +1216,10 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
       h += `<p class="dimt">App-Version ${esc(window.__build || '–')}</p>`;
       if (sync.fb && sync.fb.ai) h += `<p>KI (Gemini): ${esc(ui.aiTest || 'noch nicht getestet')}</p><button class="btn ghost" data-act="aitest">KI testen</button>`;
+      if (sync.fb && sync.fb.ai) {
+        const log = aiLogRead().slice(0, 10);
+        if (log.length) h += `<p class="dimt" style="margin-top:12px">Letzte KI-Anfragen:</p><ul class="ailog">${log.map(x => { const d = new Date(x.at); return `<li class="${x.ok ? 'ok' : 'bad'}">${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${esc(x.task)} · ${esc(String(x.model).replace('gemini-', ''))} · ${(x.ms / 1000).toFixed(1).replace('.', ',')} s · ${x.ok ? 'OK' : esc(x.err || 'Fehler')}</li>`; }).join('')}</ul>`;
+      }
       h += '</div>';
     }
     if (sync.mode === 'claude' && sync.ready) h += '<div class="sec"><h2>Umzug</h2><p>Alle Daten (Liste, Plan, Rezepte mit Fotos, Vorrat, Märkte, Kategorien) als Datei sichern – für die eigene Website.</p><button class="btn" data-act="export">Alles exportieren</button></div>';
@@ -1941,17 +1973,85 @@ Regeln:
     throw Object.assign(new Error('Antwort nicht lesbar (JSON)'), { raw });
   }
   // KI fragen und JSON lesen; ist die Antwort kaputt, einmal neu fragen
-  async function aiJson(req) {
-    try { return parseAiJson(await sync.fb.ai.generate(req)); }
-    catch (e) { if (!e || !('raw' in e)) throw e; console.warn('KI-Antwort unlesbar, neuer Versuch', e.raw); return parseAiJson(await sync.fb.ai.generate(req)); }
+  // ---------- KI-Kern ----------
+  // Jede Aufgabe hat ihr Modell, ihre „Nachdenk“-Stufe und ein festes Zeitlimit. Höchstens ein Ausweichmodell.
+  const AI_TASKS = {
+    categorize: { models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'], thinking: 'MINIMAL', timeout: 20000 },
+    plan: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], thinking: 'LOW', timeout: 30000 },
+    dish: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], thinking: 'LOW', timeout: 40000 },
+    ideas: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], thinking: 'LOW', timeout: 40000 },
+    recipe: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000 },
+    recipeUrl: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
+    test: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], thinking: null, timeout: 20000 },
+  };
+  // Fehlerarten: vorübergehend (nochmal mit anderem Modell), Einstellung (ohne Extras nochmal), endgültig (abbrechen)
+  function aiKind(e) {
+    const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || '');
+    if (e && 'raw' in e) return 'unreadable';
+    if (/app.?check|attestation|recaptcha|SERVICE_DISABLED|API_DISABLED|has not been used|not been enabled|API_KEY|api key|referer|PERMISSION_DENIED|\b403\b|\b401\b/i.test(m)) return 'fatal';
+    if (/\b400\b|INVALID_ARGUMENT|invalid argument|thinking|responseSchema|response_schema|schema/i.test(m)) return 'param';
+    if (/\b404\b|not.?found|not supported|unsupported/i.test(m)) return 'model';
+    return 'transient'; // 429, 5xx, Überlastung, Netz, Zeitlimit, „Load failed“
   }
+  const AI_LOG_KEY = 'einkauf-ki-protokoll';
+  function aiLog(entry) {
+    try {
+      const l = JSON.parse(localStorage.getItem(AI_LOG_KEY) || '[]');
+      l.unshift({ at: Date.now(), ...entry }); localStorage.setItem(AI_LOG_KEY, JSON.stringify(l.slice(0, 30)));
+    } catch (e) { /* Protokoll ist nur Hilfe */ }
+  }
+  function aiLogRead() { try { return JSON.parse(localStorage.getItem(AI_LOG_KEY) || '[]'); } catch (e) { return []; } }
+  let lastVisible = Date.now(), hiddenSince = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenSince = Date.now(); else { lastVisible = Date.now(); hiddenSince = 0; } });
+  const whenVisible = () => document.hidden ? new Promise(r => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }) : Promise.resolve();
+  // Eine KI-Aufgabe ausführen und das Ergebnis als Objekt liefern
+  async function aiRun(task, { prompt, images = [], schema = null, json = !!schema }) {
+    const t = AI_TASKS[task];
+    const models = t.models;
+    let last, extras = true, i = 0, resumed = false;
+    while (i < models.length && i < 2) {
+      await whenVisible();
+      // iOS: Anfragen direkt nach dem Zurückkehren in die App schlagen oft fehl → kurz warten
+      const since = Date.now() - lastVisible; if (since < 1200) await sleep(1200 - since);
+      const model = models[i], t0 = Date.now(); let wasHidden = false;
+      const mark = () => { if (document.hidden) wasHidden = true; };
+      document.addEventListener('visibilitychange', mark);
+      try {
+        const text = await sync.fb.ai.call({ model, prompt, images, schema: extras && !t.url ? schema : null, url: !!t.url, thinking: extras ? t.thinking : null, timeout: t.timeout });
+        const obj = json ? parseAiJson(text) : text;
+        aiLog({ task, model, ms: Date.now() - t0, ok: true });
+        return obj;
+      } catch (e) {
+        last = e; const kind = aiKind(e);
+        aiLog({ task, model, ms: Date.now() - t0, ok: false, err: aiErrorDetail(e, true).slice(0, 160) });
+        console.warn('KI', task, model, kind, e);
+        if (kind === 'fatal') throw e;
+        // App war zwischendurch im Hintergrund: Anfrage war verloren, einmal mit demselben Modell neu
+        if (wasHidden && kind === 'transient' && !resumed) { resumed = true; continue; }
+        if (kind === 'param' && extras) { extras = false; continue; } // ohne Format/Nachdenk-Stufe nochmal
+        i++;
+        if (i < models.length && i < 2) await sleep(800);
+      } finally { document.removeEventListener('visibilitychange', mark); }
+    }
+    throw last;
+  }
+  // Schemas (vereinfacht; site.html übersetzt sie für Firebase)
+  const S = {
+    str: { type: 'string' }, int: { type: 'integer' },
+    arr: items => ({ type: 'array', items }),
+    obj: (props, optional = []) => ({ type: 'object', props, optional }),
+  };
+  const RECIPE_SCHEMA = S.obj({
+    title: S.str, portions: S.int, time: S.int, tags: S.arr(S.str), ingredients: S.arr(S.str), steps: S.arr(S.str),
+    dishPhoto: S.int, dishBox: S.arr(S.int), imageUrl: S.str,
+  }, ['portions', 'time', 'tags', 'steps', 'dishPhoto', 'dishBox', 'imageUrl']);
   function aiErrBox() {
     const e = ui.sheet && ui.sheet.err; if (!e) return '';
     return `<div class="aierr"><b>${esc(e.text)}</b>${e.detail ? `<small>${esc(e.detail)}</small>` : ''}</div>`;
   }
-  function aiErrorDetail(e) {
+  function aiErrorDetail(e, short) {
     const m = String((e && ((e.code ? e.code + ': ' : '') + (e.message || e))) || '') + (e && e.raw ? ' · Antwort begann mit: ' + String(e.raw).slice(0, 80) : '');
-    return (m + ' · v' + (window.__build || '?')).replace(/https?:\/\/\S+/g, '…').replace(/\s+/g, ' ').trim().slice(0, 400);
+    return (short ? m : m + ' · v' + (window.__build || '?')).replace(/https?:\/\/\S+/g, '…').replace(/\s+/g, ' ').trim().slice(0, 400);
   }
   function aiErrorText(e) {
     const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || '');
@@ -1962,7 +2062,8 @@ Regeln:
     if (/\b50[0-4]\b|high demand|overloaded|unavailable/i.test(m)) return 'Gemini ist gerade überlastet – in ein paar Minuten nochmal probieren.';
     if (/JSON|nicht lesbar/i.test(m)) return 'Gemini hat eine unvollständige Antwort geschickt – bitte nochmal probieren.';
     if (/kein Rezept/i.test(m)) return 'Konnte darin kein Rezept erkennen.';
-    if (/fetch|network|offline|Failed to/i.test(m)) return 'Keine Verbindung – bitte später nochmal.';
+    if (/timeout/i.test(m)) return 'Gemini hat zu lange gebraucht – bitte nochmal probieren.';
+    if (/fetch|network|offline|Failed to|Load failed/i.test(m)) return 'Verbindung zu Gemini abgebrochen – bitte nochmal probieren.';
     return 'Erkennen hat nicht geklappt: ' + m.slice(0, 140);
   }
   async function aiImport({ text, files }) {
@@ -1981,7 +2082,9 @@ Regeln:
         if (m) { url = m[0]; prompt = aiPrompt(`Lies das Rezept auf dieser Webseite: ${url}`); }
         else prompt = aiPrompt('Hier ist ein eingefügter Rezepttext:\n-----\n' + text.slice(0, 30000) + '\n-----');
       }
-      const res = await aiJson({ prompt, images, url: !!url });
+      const res = url
+        ? await aiRun('recipeUrl', { prompt, json: true })
+        : await aiRun('recipe', { prompt, images, schema: S.obj({ recipes: S.arr(RECIPE_SCHEMA), note: S.str }, ['note']) });
       const list = (res.recipes || []).filter(r => r && (r.title || (r.ingredients || []).length));
       if (!list.length) throw new Error('kein Rezept');
       const drafts = list.map(r => {
@@ -2015,10 +2118,10 @@ Regeln:
   async function aiTest() {
     const out = [];
     ui.aiTest = 'teste …'; render(null);
-    for (const m of (sync.fb.ai.models || ['gemini-3.8-flash', 'gemini-3.5-flash-lite'])) {
+    for (const m of AI_TASKS.test.models) {
       const t0 = Date.now();
-      try { const r = await sync.fb.ai.generate({ prompt: 'Antworte nur mit: OK', images: [], models: [m] }); out.push(`${m}: ${String(r).trim().slice(0, 20)} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
-      catch (e) { out.push(`${m}: FEHLER nach ${((Date.now() - t0) / 1000).toFixed(1)} s – ${aiErrorDetail(e)}`); }
+      try { const r = await sync.fb.ai.call({ model: m, prompt: 'Antworte nur mit: OK', images: [], timeout: AI_TASKS.test.timeout }); out.push(`${m}: ${String(r).trim().slice(0, 20)} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
+      catch (e) { out.push(`${m}: FEHLER nach ${((Date.now() - t0) / 1000).toFixed(1)} s – ${aiErrorDetail(e, true)}`); }
       ui.aiTest = out.join(' | '); render(null);
     }
   }
@@ -2058,20 +2161,21 @@ Regeln:
     keys.forEach(k => aiCatTried.add(k));
     aiCatRun.busy = true;
     const cats = state.categories.map(c => `${c.id}: ${c.name}`).join('\n');
-    const prompt = `Ordne Einkaufslisten-Einträge einer deutschen Familie den Supermarkt-Kategorien zu. Gib NUR JSON zurück: {"Eintrag":"kategorie-id", …}
+    const prompt = `Ordne Einkaufslisten-Einträge einer deutschen Familie den Supermarkt-Kategorien zu.
 Kategorien (id: Name):
 ${cats}
 
 Einträge:
 ${keys.join('\n')}
 
-Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus der Liste. Tippfehler wohlwollend lesen. Was in keine Kategorie passt oder kein Supermarkt-Artikel ist (z. B. Baumarkt, Apotheke, Erledigungen): "sonstiges".`;
+Regeln: jeden Eintrag genau einmal, unverändert als "item". "cat" ist eine id aus der Liste. Tippfehler wohlwollend lesen. Was in keine Kategorie passt oder kein Supermarkt-Artikel ist (z. B. Baumarkt, Apotheke, Erledigungen): "sonstiges".`;
     try {
-      const res = await aiJson({ prompt, images: [] });
       const ids = new Set(state.categories.map(c => c.id));
+      const res = await aiRun('categorize', { prompt, schema: S.obj({ items: S.arr(S.obj({ item: S.str, cat: { type: 'string', enum: [...ids] } })) }) });
+      const map = {}; for (const x of res.items || []) if (x && x.item) map[String(x.item).trim().toLowerCase()] = x.cat;
       let n = 0;
       for (const k of keys) {
-        const c = res[k];
+        const c = map[k];
         if (ids.has(c) && !state.overrides[k]) { state.overrides[k] = c; if (c !== 'sonstiges') n++; }
       }
       if (n) { save(); scheduleRender(); }
@@ -2361,88 +2465,96 @@ Regeln: genau die Einträge als Schlüssel, unverändert. Wert ist eine id aus d
   }
   function openFill(slots, single) {
     if (!slots.length) { showToast('In dieser Woche ist schon alles geplant'); return; }
-    if (!liveRecipes().length) { showToast('Erst ein paar Rezepte anlegen'); return; }
-    ui.sheet = { type: 'fill', slots, single, wish: ui.fillWish || '', pantry: true, step: single ? 'busy' : 'ask', props: null, err: null };
+    ui.sheet = { type: 'fill', slots, single, wish: ui.fillWish || '', step: single ? 'busy' : 'ask', props: null, err: null };
     render(null);
     if (single) fillRun();
   }
   function syncFill() {
     const sh = ui.sheet; const w = document.getElementById('fillWish');
     if (w) { sh.wish = w.value; ui.fillWish = w.value; }
-    const c = document.getElementById('fillPantry'); if (c) sh.pantry = c.checked;
   }
+  const slotLabel = x => L.DAYS[L.weekday(x.date)] + (slotsFor(x.date).length > 1 ? ' ' + SLOT_NAME[x.slot] : '');
   function renderFill() {
     const sh = ui.sheet;
     const n = sh.slots.length;
     let h = '';
-    if (sh.step === 'busy') h = `<h3>Einen Moment</h3><p class="aibusy"><span class="spin"></span>Gemini plant ${n === 1 ? slotTitle(sh.slots[0].date, sh.slots[0].slot) : n + ' Mahlzeiten'} …</p>`;
+    if (sh.step === 'busy') h = `<h3>Einen Moment</h3><p class="aibusy"><span class="spin"></span>${esc(sh.busyMsg || `Gemini plant ${n === 1 ? slotTitle(sh.slots[0].date, sh.slots[0].slot) : n + ' Mahlzeiten'} …`)}</p>`;
     else if (sh.step === 'ask') {
       h = `<h3>Woche füllen · ${n} ${n === 1 ? 'Mahlzeit' : 'Mahlzeiten'} frei</h3><div class="form" style="padding:0 22px">`;
-      h += `<p class="sheetnote" style="padding:0;margin:4px 0 10px">${esc(sh.slots.map(x => L.DAYS[L.weekday(x.date)] + (slotsFor(x.date).length > 1 ? ' ' + SLOT_NAME[x.slot] : '')).join(', '))}</p>`;
-      h += `<textarea class="field" id="fillWish" rows="2" placeholder="Wünsche (optional), z. B. einmal Fisch, Freitag schnell, Samstag Gäste">${esc(sh.wish)}</textarea>`;
-      h += `<label class="chk"><input type="checkbox" id="fillPantry" ${sh.pantry ? 'checked' : ''}> Was im Vorrat ist, bevorzugt verwenden</label>`;
+      h += `<p class="sheetnote" style="padding:0;margin:4px 0 10px">${esc(sh.slots.map(slotLabel).join(', '))} · für ${state.defaultPortions} Personen</p>`;
+      h += `<textarea class="field" id="fillWish" rows="2" placeholder="Wünsche (optional), z. B. einmal Fisch, Freitag Pizza, Samstag Gäste">${esc(sh.wish)}</textarea>`;
       h += aiErrBox() + `<button class="btn wide" data-act="fillgo">Vorschlagen</button></div>`;
     } else {
       const on = sh.props.filter(p => p.on).length;
+      const neu = sh.props.filter(p => p.on && !p.rid).length;
       h = `<h3>${sh.single ? 'Vorschlag' : 'Vorschlag für die Woche'}</h3><ul class="rows fillrows">`;
       sh.props.forEach((p, i) => {
-        const r = recipeById(p.rid);
-        const sides = p.sides.map(id => recipeById(id)?.title).filter(Boolean);
-        h += `<li class="row ${p.on ? '' : 'unsel'}" data-fillrow="${i}"><span class="handle off"></span><button class="cb"><span class="box">${p.on ? ICON.check : ''}</span></button><span class="tl-txt"><small class="fillwhen">${esc(slotTitle(p.date, p.slot))}</small>${esc(r.title)}${sides.length ? ` <span class="ps">+ ${esc(sides.join(', '))}</span>` : ''}${p.reason ? `<small class="fillwhy">${esc(p.reason)}</small>` : ''}</span></li>`;
+        const title = p.rid ? recipeById(p.rid).title : p.title;
+        h += `<li class="row ${p.on ? '' : 'unsel'}" data-fillrow="${i}"><span class="handle off"></span><button class="cb"><span class="box">${p.on ? ICON.check : ''}</span></button><span class="tl-txt"><small class="fillwhen">${esc(slotTitle(p.date, p.slot))}${p.time ? ' · ' + fmtDur(p.time) : ''}</small><span>${esc(title)}${p.rid ? '' : ' <span class="newtag">neu</span>'}</span>${p.reason ? `<small class="fillwhy">${esc(p.reason)}</small>` : ''}</span></li>`;
       });
-      h += `</ul><div class="form" style="padding:6px 22px 0"><button class="btn wide" data-act="filldo" ${on ? '' : 'disabled'}>${on} ${on === 1 ? 'Mahlzeit' : 'Mahlzeiten'} einplanen</button><button class="btn ghost wide" data-act="${sh.single ? 'pki' : 'fillback'}" style="margin-top:8px">Andere Vorschläge</button></div>`;
+      h += `</ul><div class="form" style="padding:6px 22px 0">${aiErrBox()}<button class="btn wide" data-act="filldo" ${on ? '' : 'disabled'}>${on} ${on === 1 ? 'Mahlzeit' : 'Mahlzeiten'} einplanen</button>`;
+      if (neu) h += `<p class="sheetnote" style="padding:0;margin:6px 0 0">Für ${neu === 1 ? 'das neue Gericht schreibt' : `die ${neu} neuen Gerichte schreibt`} Gemini beim Einplanen das Rezept.</p>`;
+      h += `<button class="btn ghost wide" data-act="${sh.single ? 'pki' : 'fillback'}" style="margin-top:8px">Andere Vorschläge</button></div>`;
     }
     return `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop>${h}</div></div>`;
   }
+  // Kurz und einfach: Tag, Werktag/Wochenende, Personen, Wünsche – vorhandene oder neue Gerichte
   function fillPrompt(sh) {
     const t = today();
-    const recs = liveRecipes().map(r => {
-      const lc = lastCooked(r.id);
-      return `${r.id} | ${r.title} | Tags: ${(r.tags || []).join(', ') || '–'} | ${r.time ? r.time + ' Min' : 'Zeit ?'}${r.fav ? ' | Favorit' : ''} | zuletzt: ${lc ? lc + ' (vor ' + Math.round((L.fromIso(t) - L.fromIso(lc)) / 864e5) + ' Tagen)' : 'nie/unbekannt'}`;
+    const recent = new Set();
+    for (const e of state.plan) {
+      const d = (L.fromIso(t) - L.fromIso(e.date)) / 864e5;
+      if (d <= 14 && d >= -10) for (const i of e.items) recent.add(i.title || recipeById(i.rid)?.title);
+    }
+    const recs = liveRecipes().filter(r => !(r.tags || []).includes('Beilage'))
+      .map(r => `${r.id}: ${r.title}${r.time ? ` (${r.time} Min)` : ''}${r.fav ? ' ★' : ''}`).join('\n');
+    const slots = sh.slots.map(x => {
+      const we = L.weekday(x.date) >= 5;
+      return `- ${x.date}|${x.slot}: ${L.DAYS[L.weekday(x.date)]} ${SLOT_NAME[x.slot]} – ${we ? 'Wochenende, darf aufwendiger sein' : 'Werktag, schnell (höchstens ca. 30–40 Min)'}`;
     }).join('\n');
-    const mon = L.mondayOf(sh.slots[0].date);
-    const planned = state.plan.filter(e => e.date >= L.addDays(mon, -3) && e.date <= L.addDays(mon, 9))
-      .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot))
-      .map(e => `${e.date} ${L.DAYS[L.weekday(e.date)]} ${SLOT_NAME[e.slot]}: ${e.items.length ? e.items.map(i => i.title).join(' + ') : e.text}`).join('\n');
-    const slots = sh.slots.map(x => `${x.date}|${x.slot} (${L.DAYS[L.weekday(x.date)]} ${SLOT_NAME[x.slot]}${L.weekday(x.date) >= 5 ? ', Wochenende' : ''})`).join('\n');
-    const pantry = sh.pantry ? state.pantry.now.map(p => p.text).filter(Boolean).join(', ') : '';
-    return `Du planst das Essen einer Familie (2 Erwachsene, Kinder). Wähle für jede freie Mahlzeit ein Rezept AUS DER LISTE. Gib NUR JSON zurück:
-{"plan":[{"slot":"JJJJ-MM-TT|abend","rid":"…","sides":[],"reason":"…"}]}
+    return `Schlage für eine Familie (${state.defaultPortions} Personen, mit Kindern) für jede Mahlzeit ein Gericht vor.
 
-Freie Mahlzeiten (genau diese, jede genau einmal):
+Mahlzeiten:
 ${slots}
+${sh.wish ? `\nWünsche (haben Vorrang): ${sh.wish}\n` : ''}
+Eigene Rezepte der Familie (id: Titel, ★ = Favorit):
+${recs || '(noch keine)'}
 
-Rezepte (id | Titel | Tags | Zeit | Favorit | zuletzt gekocht):
-${recs}
+Kürzlich gegessen oder schon geplant (nicht wiederholen): ${[...recent].filter(Boolean).join(', ') || '–'}
 
-Schon geplant rund um diese Woche:
-${planned || '(nichts)'}
-${pantry ? `\nGerade im Vorrat (gern verwenden): ${pantry}\n` : ''}${sh.wish ? `\nWünsche der Familie (haben Vorrang): ${sh.wish}\n` : ''}
 Regeln:
-- "rid" und "sides" nur mit ids aus der Liste. Kein Rezept zweimal in der Woche, auch nicht, wenn es schon geplant ist.
-- Rezepte mit dem Tag „Beilage“ nie als Hauptgericht, sondern nur in "sides" – und nur, wenn das Hauptgericht eine Beilage braucht (z. B. Rouladen mit Knödeln und Rosenkohl). Sonst "sides": [].
-- Werktags eher schnelle Gerichte (bis ca. 45 Minuten), Aufwendiges (ab 90 Minuten) am Wochenende.
-- Abwechslung: nicht zweimal hintereinander dasselbe (z. B. Pasta, Fleisch, Suppe). Was in den letzten 14 Tagen gekocht wurde, möglichst nicht wieder; Favoriten und lange nicht Gekochtes bevorzugen.
-- Gibt es weniger passende Rezepte als freie Mahlzeiten, lieber eine Mahlzeit weglassen als Unpassendes wählen.
-- "reason": sehr kurz auf Deutsch (höchstens 6 Wörter), z. B. „schnell, Freitag“ oder „nutzt die Linsen“.`;
+- Ungefähr die Hälfte gern aus den eigenen Rezepten (dann "rid" = deren id, "title" = deren Titel), sonst neue, alltagstaugliche Gerichte (dann "rid" leer lassen, "title" = Name des Gerichts).
+- Abwechslung: nicht zweimal hintereinander dasselbe (z. B. Pasta, Fleisch, Suppe), kein Gericht zweimal.
+- "time": geschätzte Gesamtzeit in Minuten. "reason": höchstens 5 Wörter, z. B. „schnell und kindertauglich“.`;
   }
   async function fillRun() {
     const sh = ui.sheet;
-    sh.step = 'busy'; sh.err = null; render(null);
+    sh.step = 'busy'; sh.busyMsg = ''; sh.err = null; render(null);
     const t0 = Date.now();
     try {
-      const res = await aiJson({ prompt: fillPrompt(sh), images: [] });
+      const keys = sh.slots.map(x => x.date + '|' + x.slot);
+      const schema = S.obj({ plan: S.arr(S.obj({ slot: { type: 'string', enum: keys }, rid: S.str, title: S.str, time: S.int, reason: S.str }, ['rid', 'time', 'reason'])) });
+      const res = await aiRun('plan', { prompt: fillPrompt(sh), schema });
       if (ui.sheet !== sh) return;
-      const want = new Set(sh.slots.map(x => x.date + '|' + x.slot));
-      const used = new Set(state.plan.filter(e => e.date >= L.mondayOf(sh.slots[0].date) && e.date <= L.addDays(L.mondayOf(sh.slots[0].date), 6)).flatMap(e => e.items.map(i => i.rid)));
+      const want = new Set(keys);
+      const mon = L.mondayOf(sh.slots[0].date);
+      const used = new Set(state.plan.filter(e => e.date >= mon && e.date <= L.addDays(mon, 6)).flatMap(e => e.items.map(i => i.rid)));
+      const usedTitles = new Set();
       const props = [];
       for (const p of res.plan || []) {
-        const key = String(p.slot || ''); const r = recipeById(p.rid);
-        if (!want.has(key) || !r || r.deletedAt || (used.has(r.id) && !sh.single)) continue;
-        want.delete(key); used.add(r.id);
+        const key = String(p.slot || ''); if (!want.has(key)) continue;
+        let r = p.rid ? recipeById(String(p.rid).trim()) : null;
+        if (r && r.deletedAt) r = null;
+        const title = String((r && r.title) || p.title || '').trim(); if (!title) continue;
+        if (!r) { // neues Gericht – gibt es den Titel schon in der Sammlung?
+          const same = liveRecipes().find(x => x.title.trim().toLowerCase() === title.toLowerCase());
+          if (same) r = same;
+        }
+        if (r && used.has(r.id) && !sh.single) continue;
+        if (usedTitles.has(title.toLowerCase())) continue;
+        want.delete(key); usedTitles.add(title.toLowerCase()); if (r) used.add(r.id);
         const [date, slot] = key.split('|');
-        const sides = [...new Set((p.sides || []).filter(id => id !== r.id && recipeById(id) && !recipeById(id).deletedAt))].slice(0, 2);
-        props.push({ date, slot, rid: r.id, sides, reason: String(p.reason || '').slice(0, 60), on: true });
+        props.push({ date, slot, rid: r ? r.id : '', title, time: (r && r.time) || (p.time > 0 ? Math.round(p.time) : 0), reason: String(p.reason || '').slice(0, 60), on: true });
       }
       if (!props.length) throw new Error('kein Rezept');
       props.sort((a, b) => (a.date + (a.slot === 'abend' ? 1 : 0)).localeCompare(b.date + (b.slot === 'abend' ? 1 : 0)));
@@ -2451,19 +2563,59 @@ Regeln:
       console.warn(e);
       if (ui.sheet !== sh) return;
       sh.step = 'ask'; sh.err = { text: /kein Rezept/.test(String(e && e.message)) ? 'Gemini hat keinen passenden Vorschlag gefunden.' : aiErrorText(e), detail: aiErrorDetail(e) + ` – nach ${Math.round((Date.now() - t0) / 1000)} s` };
+      if (sh.single) { ui.sheet = { type: 'aierr', err: sh.err }; }
       render(null);
     }
   }
-  function fillApply() {
-    const sh = ui.sheet; const snap = snapshot();
-    const chosen = sh.props.filter(p => p.on);
+  // Rezept für ein neues Gericht schreiben lassen
+  async function dishRecipe(title, time) {
+    const prompt = `Schreibe ein alltagstaugliches, familienfreundliches Rezept für „${title}“ für ${state.defaultPortions} Personen${time ? ` (etwa ${time} Minuten)` : ''}.
+Regeln:
+- "ingredients": eine Zutat pro Eintrag im Format „Menge Einheit Name“, z. B. „500 g Hackfleisch“, „2 EL Olivenöl“, „1 Zwiebel“, „Salz“. Erlaubte Einheiten: ${UNIT_HINT}. Optionales mit „ (optional)“ am Ende.
+- "steps": knappe Arbeitsschritte ohne Nummerierung. "time": Gesamtzeit in Minuten. "tags": 1–3 kurze Tags auf Deutsch, vorhandene bevorzugen: ${allTags().join(', ') || '–'}.
+- Alles auf Deutsch, "title" = „${title}“.`;
+    const r = await aiRun('dish', { prompt, schema: S.obj({ title: S.str, time: S.int, tags: S.arr(S.str), ingredients: S.arr(S.str), steps: S.arr(S.str) }, ['time', 'tags']) });
+    const ings = (r.ingredients || []).map(x => String(x).trim()).filter(Boolean);
+    if (!ings.length) throw new Error('kein Rezept');
+    return {
+      id: L.uid(), fav: false, createdAt: Date.now(), title, portions: state.defaultPortions,
+      time: r.time > 0 ? Math.round(r.time) : (time || 0),
+      tags: [...new Set((r.tags || []).map(t => String(t).trim()).filter(Boolean))].slice(0, 3),
+      ingredients: ings.join('\n'), steps: (r.steps || []).map(x => String(x).trim()).filter(Boolean).join('\n\n'),
+      source: 'Gemini', photo: '',
+    };
+  }
+  async function fillApply() {
+    const sh = ui.sheet;
+    const chosen = sh.props.filter(p => p.on && !entryAt(p.date, p.slot));
+    const fresh = chosen.filter(p => !p.rid);
+    const failed = [];
+    if (fresh.length) {
+      sh.step = 'busy'; sh.busyMsg = fresh.length === 1 ? `Gemini schreibt das Rezept für „${fresh[0].title}“ …` : `Gemini schreibt ${fresh.length} neue Rezepte …`; sh.err = null; render(null);
+      const results = await Promise.allSettled(fresh.map(p => dishRecipe(p.title, p.time)));
+      if (ui.sheet !== sh) return;
+      results.forEach((res, i) => {
+        if (res.status === 'fulfilled') { state.recipes.push(res.value); fresh[i].rid = res.value.id; fresh[i].created = true; }
+        else { failed.push(fresh[i]); console.warn('Rezept', fresh[i].title, res.reason); }
+      });
+      if (failed.length === fresh.length && failed.length === chosen.length) {
+        sh.step = 'show'; sh.err = { text: aiErrorText(results[0].reason), detail: aiErrorDetail(results[0].reason) };
+        render(null); return;
+      }
+    }
+    const snap = snapshot();
+    let n = 0;
     for (const p of chosen) {
-      if (entryAt(p.date, p.slot)) continue;
-      const e = planRecipe({ date: p.date, slot: p.slot, rid: p.rid, portions: state.defaultPortions });
-      if (e) for (const sid of p.sides) planRecipe({ addTo: e.id, rid: sid });
+      if (!p.rid) continue;
+      if (planRecipe({ date: p.date, slot: p.slot, rid: p.rid, portions: state.defaultPortions })) n++;
     }
     ui.sheet = null; save(); render(null);
-    showToast(`${chosen.length} ${chosen.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'} eingeplant · Zutaten auf der Liste`, () => restore(snap));
+    const created = chosen.filter(p => p.created);
+    created.forEach(p => { const r = recipeById(p.rid); if (r) wikiPhoto('', r.title).then(u => { if (u && !r.photo) { r.photo = u; save(); scheduleRender(); } }); });
+    let msg = `${n} ${n === 1 ? 'Mahlzeit' : 'Mahlzeiten'} eingeplant · Zutaten auf der Liste`;
+    if (created.length) msg += ` · ${created.length} neue${created.length === 1 ? 's Rezept' : ' Rezepte'}`;
+    if (failed.length) msg += ` · ${failed.map(p => p.title).join(', ')} hat nicht geklappt`;
+    showToast(msg, () => { restore(snap); for (const p of created) { const r = recipeById(p.rid); if (r) r.deletedAt = Date.now(); } save(); render(null); });
   }
 
   function pickList(sh) {
@@ -2597,7 +2749,7 @@ Regeln:
     const a = act.dataset.act;
     if (a === 'pprev' || a === 'pnext') { ui.week = L.addDays(ui.week || L.mondayOf(today()), a === 'pprev' ? -7 : 7); render(null); return true; }
     if (a === 'pnow') { ui.week = null; render(null); return true; }
-    if (a === 'pki') { const sh = ui.sheet; openFill([{ date: sh.date, slot: sh.slot }], true); return true; }
+    if (a === 'pki') { const sh = ui.sheet; openFill([sh.type === 'fill' ? sh.slots[0] : { date: sh.date, slot: sh.slot }], true); return true; }
     if (a === 'pfill') { openFill(freeSlots(), false); return true; }
     if (a === 'fillgo') { syncFill(); fillRun(); return true; }
     if (a === 'filldo') { fillApply(); return true; }
@@ -2743,7 +2895,7 @@ Regeln:
 - Alles auf Deutsch.`;
     const t0 = Date.now();
     try {
-      const res = await aiJson({ prompt, images: [] });
+      const res = await aiRun('ideas', { prompt, schema: S.obj({ ideas: S.arr(S.obj({ title: S.str, desc: S.str, uses: S.arr(S.str), missing: S.arr(S.str), portions: S.int, time: S.int, tags: S.arr(S.str), ingredients: S.arr(S.str), steps: S.arr(S.str) }, ['desc', 'missing', 'portions', 'time', 'tags'])) }) });
       const ideas = (res.ideas || []).filter(d => d && d.title && (d.ingredients || []).length).slice(0, 3);
       if (!ideas.length) throw new Error('kein Rezept');
       if (ui.sheet !== sh) return;
@@ -3160,7 +3312,8 @@ Regeln:
   }
   document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 60));
   render(null);
-  window.__app = { get state() { return state; } };
+  // für Tests und Fehlersuche
+  window.__app = { get state() { return state; }, sync, aiRun, aiErrorText, aiLogRead, AI_TASKS };
 })();
 </script>
 <script>
