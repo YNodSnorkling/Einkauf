@@ -1,0 +1,72 @@
+rules_version = '2';
+// Einkauf-App: Haushalte
+// - Jedes Konto gehört über members/{uid} zu genau einem Haushalt und sieht nur dessen Daten.
+// - Beitreten nur mit gültigem Einladungscode (invites/{code}, mit Ablaufdatum).
+// - Der Verwalter (admins/{uid}) legt Haushalte an. Mitglieder dürfen für ihren eigenen Haushalt einladen.
+// - Der Altbestand von vor den Haushalten bleibt nur für den Verwalter lesbar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function path(p) { return /databases/$(database)/documents/$(p); }
+    function isAdmin() { return signedIn() && exists(path('admins/' + me())); }
+    function hasHome() { return signedIn() && exists(path('members/' + me())); }
+    function isMember(hid) { return hasHome() && get(path('members/' + me())).data.hid == hid; }
+    function validInvite(code, hid) {
+      let inv = get(path('invites/' + code));
+      return inv != null && inv.data.hid == hid && inv.data.expires > request.time.toMillis();
+    }
+
+    // Einmalige Einrichtung: wer den Umzug startet, wird Verwalter (geht nur ein einziges Mal)
+    match /system/bootstrap {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.admin == me();
+    }
+    match /admins/{uid} {
+      allow get: if signedIn() && uid == me();
+      allow create: if signedIn() && uid == me()
+        && getAfter(path('system/bootstrap')).data.admin == me()
+        && !exists(path('system/bootstrap'));
+    }
+
+    match /members/{uid} {
+      allow get: if signedIn() && (uid == me() || isAdmin());
+      allow list: if isAdmin();
+      // Beitreten mit gültigem Code – oder der Verwalter bei der Einrichtung
+      allow create: if signedIn() && uid == me() && (
+        (request.resource.data.role == 'member' && validInvite(request.resource.data.code, request.resource.data.hid))
+        || (request.resource.data.role == 'admin' && existsAfter(path('admins/' + me())) && !exists(path('system/bootstrap')))
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();      // einen Code prüfen
+      allow list: if isAdmin();      // alle Codes nur für den Verwalter
+      allow create: if signedIn() && request.resource.data.createdBy == me()
+        && (isAdmin() || isMember(request.resource.data.hid)
+            || existsAfter(path('admins/' + me())) || getAfter(path('system/bootstrap')).data.admin == me());
+      allow delete: if isAdmin();
+    }
+
+    match /households/{hid} {
+      allow get: if isMember(hid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (getAfter(path('system/bootstrap')).data.hid == hid && getAfter(path('system/bootstrap')).data.admin == me());
+      allow update: if isAdmin();
+      // Liste, Plan, Rezepte, Vorrat, Einstellungen des Haushalts
+      match /{document=**} {
+        allow read, write: if isMember(hid);
+        allow create, update: if isAdmin();   // Verwalter befüllt einen neuen Haushalt (Rezept-Kopie)
+      }
+    }
+
+    // Altbestand von vor den Haushalten: nur noch der Verwalter darf lesen
+    match /rows/{id} { allow read: if isAdmin(); }
+    match /plan/{id} { allow read: if isAdmin(); }
+    match /recipes/{id} { allow read: if isAdmin(); }
+    match /pantry/{id} { allow read: if isAdmin(); }
+    match /config/{id} { allow read: if isAdmin(); }
+    match /meta/{id} { allow read: if isAdmin(); }
+  }
+}

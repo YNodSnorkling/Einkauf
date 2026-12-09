@@ -391,6 +391,14 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .ailog { list-style: none; padding: 0; margin: 4px 0 0; font-size: 12px; color: var(--muted); user-select: text; -webkit-user-select: text; }
 .ailog li { padding: 3px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
 .ailog li.bad { color: #ff9c8a; }
+/* Haushalte */
+.hhlist { list-style: none; padding: 0 20px; margin: 6px 0 12px; }
+.hhlist li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.hhlist li b { font-weight: 500; }
+.hhlist small { grid-column: 1; color: var(--muted); font-size: 12.5px; word-break: break-word; }
+.hhlist .btn { grid-column: 2; grid-row: 1 / span 2; }
+.code { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--accent); user-select: text; -webkit-user-select: text; }
+.okbox { background: rgba(255, 201, 100, .1); border-radius: 10px; padding: 10px 12px; }
 </style>
 </head>
 <body>
@@ -399,7 +407,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '07.12. 09:21';</script>
+<script>window.__build = '09.12. 10:08';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -493,9 +501,16 @@ window.__makeAiCall = function (aiBase) {
       onSnapshot: (next, error) => fs.onSnapshot(fs.doc(store, p), { includeMetadataChanges: true }, s => next(wrapDoc(s)), e => error && error(err(e))),
     });
     const db = {
+      // mehrere Schreibvorgänge auf einmal (alles oder nichts) – für Haushalt anlegen und Beitreten
+      batch: async ops => {
+        const b = fs.writeBatch(store);
+        for (const o of ops) { if (o.op === 'delete') b.delete(fs.doc(store, o.path)); else b.set(fs.doc(store, o.path), o.data); }
+        try { await b.commit(); } catch (e) { throw err(e); }
+      },
       doc: docRef,
       collection: p => ({
         path: p, doc: id => docRef(p + '/' + id),
+        getAll: async () => { try { return (await fs.getDocs(fs.collection(store, p))).docs.map(wrapDoc); } catch (e) { throw err(e); } },
         onSnapshot: (next, error) => fs.onSnapshot(fs.collection(store, p), { includeMetadataChanges: true },
           s => next({ docs: s.docs.map(wrapDoc), size: s.size, empty: s.empty, metadata: s.metadata, docChanges: () => s.docChanges().map(c => ({ type: c.type, doc: wrapDoc(c.doc) })) }),
           e => error && error(err(e))),
@@ -520,6 +535,7 @@ window.__makeAiCall = function (aiBase) {
       user: () => auth.currentUser,
       onUser: cb => au.onAuthStateChanged(auth, cb),
       signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw),
+      signUp: (email, pw) => au.createUserWithEmailAndPassword(auth, email, pw),
       signOut: () => au.signOut(auth),
       resetPassword: email => au.sendPasswordResetEmail(auth, email),
       app, VER,
@@ -999,15 +1015,23 @@ if (typeof module !== 'undefined') module.exports = Logic;
   // So bleibt sie auch dann sichtbar, wenn iOS die eingebettete Seite auf volle Länge streckt.
   const scrollMem = {};
   function renderLogin() {
+    if (ui.lgSignup) return `<div class="login"><div class="lbox"><h1>Einkauf</h1><p>Neu hier? Mit dem Einladungscode, den du bekommen hast, legst du dein Konto an.</p>
+      <input id="lgCode" class="field" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" value="${esc(ui.lgCode || '')}">
+      <input id="lgEmail" class="field" type="email" autocomplete="username" placeholder="E-Mail" value="${esc(ui.lgEmail || '')}">
+      <input id="lgPw" class="field" type="password" autocomplete="new-password" placeholder="Passwort (mind. 6 Zeichen)">
+      ${ui.lgErr ? `<p class="lerr">${esc(ui.lgErr)}</p>` : ''}
+      <button class="btn wide" data-act="lgsignup">Registrieren</button>
+      <button class="lforgot" data-act="lgmode">Ich habe schon ein Konto</button></div></div>`;
     return `<div class="login"><div class="lbox"><h1>Einkauf</h1><p>Bitte einmal anmelden – danach bleibt dieses Gerät angemeldet.</p>
       <input id="lgEmail" class="field" type="email" autocomplete="username" placeholder="E-Mail" value="${esc(ui.lgEmail || '')}">
       <input id="lgPw" class="field" type="password" autocomplete="current-password" placeholder="Passwort">
       ${ui.lgErr ? `<p class="lerr">${esc(ui.lgErr)}</p>` : ''}
       <button class="btn wide" data-act="login">Anmelden</button>
-      <button class="lforgot" data-act="lgforgot">Passwort vergessen?</button></div></div>`;
+      <button class="lforgot" data-act="lgforgot">Passwort vergessen?</button>
+      <button class="lforgot" data-act="lgmode">Neu hier? Mit Einladungscode registrieren</button></div></div>`;
   }
   function render(focus) {
-    if (typeof sync !== 'undefined' && sync && sync.status === 'login') { const fx0 = focus || captureFocus(); app.innerHTML = renderLogin(); restoreFocus(fx0); return; }
+    if (typeof sync !== 'undefined' && sync && (sync.status === 'login' || sync.status === 'join')) { const fx0 = focus || captureFocus(); app.innerHTML = sync.status === 'join' ? renderJoin() : renderLogin(); restoreFocus(fx0); return; }
     const fx = focus || captureFocus();
     const scr0 = document.getElementById('scr'); if (scr0) scrollMem[scr0.dataset.scrtab] = scr0.scrollTop;
     const page0 = app.querySelector('.page'); const pageTop = page0 ? page0.scrollTop : 0; const pageKey = ui.page + '|' + (ui.editMarket || '') + '|' + (ui.rid || '');
@@ -1210,6 +1234,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     h += `<div class="mrow"><span class="name" style="padding-left:20px">Standard-Portionen</span><input id="defport" class="field num" type="number" inputmode="numeric" min="1" value="${state.defaultPortions}" style="margin-right:20px"></div></div>`;
     const gone = state.recipes.filter(r => r.deletedAt);
     if (gone.length) h += '<div class="sec"><h2>Gelöschte Rezepte</h2><p>Werden nach 30 Tagen endgültig entfernt.</p>' + gone.map(r => `<div class="mrow"><span class="name" style="padding-left:20px">${esc(r.title)}</span><button class="btn ghost slim" data-act="rrestore" data-id="${r.id}">Wiederherstellen</button></div>`).join('') + '</div>';
+    h += renderHouseholdSettings();
     if (sync.mode === 'firebase' && sync.user) {
       h += `<div class="sec"><h2>Konto</h2><p>Angemeldet als ${esc(sync.user.email || '')}</p><button class="btn ghost" data-act="logout">Abmelden</button>`;
       if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
@@ -1222,14 +1247,18 @@ if (typeof module !== 'undefined') module.exports = Logic;
       }
       h += '</div>';
     }
+    if (sync.mode === 'firebase' && sync.ready) h += '<div class="sec"><h2>Sicherung</h2><p>Alle Daten eures Haushalts als Datei sichern.</p><button class="btn ghost" data-act="export">Alles exportieren</button></div>';
     if (sync.mode === 'claude' && sync.ready) h += '<div class="sec"><h2>Umzug</h2><p>Alle Daten (Liste, Plan, Rezepte mit Fotos, Vorrat, Märkte, Kategorien) als Datei sichern – für die eigene Website.</p><button class="btn" data-act="export">Alles exportieren</button></div>';
     h += `<div class="sec"><h2>Daten</h2><p class="syncstate">${esc(SYNC_TEXT[sync.status] || '')}</p><button class="btn danger" data-act="reset">${ui.confirmDel ? 'Wirklich alles löschen?' : 'Leere Liste beginnen'}</button></div>`;
     return h + '</div></div>';
   }
 
   // ---------- Aktionen ----------
+  // Zeilen, die angelegt werden, bevor der gemeinsame Stand geladen ist (z. B. direkt nach dem App-Start)
+  const earlyRows = new Set();
   function newRowAfter(id) {
     const r = { id: L.uid(), text: '', done: false };
+    if (typeof sync !== 'undefined' && !sync.ready) earlyRows.add(r.id);
     const i = id ? state.rows.findIndex(x => x.id === id) : -1;
     if (i >= 0) state.rows.splice(i + 1, 0, r); else state.rows.splice(newIndex(), 0, r);
     return r;
@@ -1338,8 +1367,10 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (vorratClick(t)) return;
     if (planClick(t)) return;
     if (t.closest('[data-act="export"]')) { exportAll(); return; }
-    const la = t.closest('[data-act="login"], [data-act="lgforgot"], [data-act="logout"]');
+    const la = t.closest('[data-act="login"], [data-act="lgforgot"], [data-act="logout"], [data-act="lgmode"], [data-act="lgsignup"]');
     if (la) { loginAction(la.dataset.act); return; }
+    const ha = t.closest('[data-act^="hh"], [data-act="join"]');
+    if (ha) { householdAction(ha.dataset.act, ha); return; }
     if (recipeClick(t)) return;
     if (t.closest('[data-stop]') && !t.closest('button')) return;
     const sug = t.closest('[data-sugg]');
@@ -1519,6 +1550,24 @@ if (typeof module !== 'undefined') module.exports = Logic;
   async function loginAction(a) {
     const fb = sync.fb; if (!fb) return;
     if (a === 'logout') { await fb.signOut(); return; }
+    if (a === 'lgmode') { ui.lgSignup = !ui.lgSignup; ui.lgErr = ''; render(null); return; }
+    if (a === 'lgsignup') {
+      const code = normCode((document.getElementById('lgCode') || {}).value);
+      const email = ((document.getElementById('lgEmail') || {}).value || '').trim();
+      const pw = (document.getElementById('lgPw') || {}).value || '';
+      ui.lgCode = code; ui.lgEmail = email;
+      if (code.length < 6) { ui.lgErr = 'Bitte den Einladungscode eingeben.'; render({ sel: '#lgCode' }); return; }
+      if (!email || pw.length < 6) { ui.lgErr = 'Bitte E-Mail und ein Passwort mit mindestens 6 Zeichen eingeben.'; render(null); return; }
+      localStorage.setItem(INVITE_KEY, code);
+      ui.lgErr = '';
+      try { await fb.signUp(email, pw); }
+      catch (e) {
+        const c = (e && e.code) || '';
+        ui.lgErr = /email-already-in-use/.test(c) ? 'Für diese E-Mail gibt es schon ein Konto – bitte anmelden.' : /invalid-email/.test(c) ? 'Die E-Mail-Adresse stimmt nicht.' : /weak-password/.test(c) ? 'Das Passwort ist zu kurz.' : /operation-not-allowed|admin-restricted/.test(c) ? 'Registrieren ist gerade nicht freigeschaltet – bitte beim Verwalter melden.' : /network/.test(c) ? 'Keine Verbindung – bitte später erneut versuchen.' : 'Registrieren hat nicht geklappt.';
+        render(null);
+      }
+      return;
+    }
     const email = (document.getElementById('lgEmail') || {}).value || '';
     ui.lgEmail = email.trim();
     if (a === 'lgforgot') {
@@ -1537,9 +1586,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     const out = { exportedAt: new Date().toISOString(), config: ent.config, history: ent.history };
     for (const c of COLS) out[c] = Object.entries(ent[c]).map(([id, data]) => ({ id, data }));
     const text = JSON.stringify(out);
-    let dl = null; try { dl = window.claude && await window.claude.use('downloads'); } catch (e) { dl = null; }
-    if (!dl) { showToast('Export ist hier nicht verfügbar'); return; }
-    try { await dl.save({ filename: 'einkauf-export.json', data: text }); showToast(`Export gespeichert (${Math.round(text.length / 1024)} KB)`); }
+    try { await downloadText('einkauf-export.json', text); showToast(`Export gespeichert (${Math.round(text.length / 1024)} KB)`); }
     catch (e) { showToast('Export wurde nicht gespeichert'); }
   }
   // Übernahme der Daten aus der claude.ai-Version (Export-Datei)
@@ -1577,7 +1624,8 @@ if (typeof module !== 'undefined') module.exports = Logic;
       const v = inp.value.trim(); if (v && !ui.draft.tags.includes(v)) ui.draft.tags.push(v);
       render({ sel: '#d_newtag', pos: 0 }); return;
     }
-    if ((inp.id === 'lgPw' || inp.id === 'lgEmail') && e.key === 'Enter') { e.preventDefault(); loginAction('login'); return; }
+    if ((inp.id === 'lgPw' || inp.id === 'lgEmail' || inp.id === 'lgCode') && e.key === 'Enter') { e.preventDefault(); loginAction(ui.lgSignup ? 'lgsignup' : 'login'); return; }
+    if (inp.id === 'joinCode' && e.key === 'Enter') { e.preventDefault(); householdAction('join'); return; }
     if (inp.id === 'newCat' && e.key === 'Enter') { e.preventDefault(); app.querySelector('[data-act="catAdd"]').click(); return; }
     if (!inp.classList.contains('txt')) return;
     const r = rowById(inp.closest('.row').dataset.id); if (!r) return;
@@ -3158,7 +3206,11 @@ Regeln:
       setTimeout(loadPacks, 1500);
       return;
     }
+    // eben erst angelegte Zeilen behalten (sonst wäre ein gerade getippter Eintrag weg)
+    const early = state.rows.filter(r => earlyRows.has(r.id) && !r.done);
     applyLoaded(f, true);
+    for (const r of early) if (!state.rows.some(x => x.id === r.id)) state.rows.splice(state.rows.filter(x => !x.done).length, 0, r);
+    earlyRows.clear();
     sync.ready = true; sync.status = 'shared';
     migrateA(); migrateB(); migrateC(); migrateD();
     recomputeAll();
@@ -3246,6 +3298,255 @@ Regeln:
     const pan = take('pantry').sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0));
     state.pantry = { now: pan.filter(p => p.sec !== 'always').map(p => ({ id: p.id, text: p.text || '' })), always: pan.filter(p => p.sec === 'always').map(p => ({ id: p.id, text: p.text || '' })) };
   }
+  // ---------- Haushalte (eigene Website) ----------
+  // Jeder Haushalt hat einen eigenen Bereich households/{hid}/… mit Liste, Plan, Rezepten, Vorrat, Einstellungen.
+  // members/{uid} sagt, zu welchem Haushalt ein Konto gehört; admins/{uid} markiert den Verwalter.
+  // Neue Mitglieder kommen mit einem Einladungscode (invites/{code}, 7 Tage gültig).
+  const INVITE_DAYS = 7;
+  const INVITE_KEY = 'einkauf-einladung';
+  const scoped = (db, prefix) => ({
+    doc: path => db.doc(prefix + path),
+    collection: path => db.collection(prefix + path),
+  });
+  const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function newCode() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O, 1/I
+    let c = ''; const r = crypto.getRandomValues(new Uint32Array(8));
+    for (const x of r) c += abc[x % abc.length];
+    return c;
+  }
+  const slugify = t => String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'haushalt';
+  async function createInvite(hid) {
+    const code = newCode();
+    await sync.fb.db.doc('invites/' + code).set({ hid, createdBy: sync.user.uid, at: Date.now(), expires: Date.now() + INVITE_DAYS * 864e5 });
+    return code;
+  }
+  // Nach dem Anmelden: zu welchem Haushalt gehört dieses Konto?
+  async function resolveHousehold(u) {
+    const db = sync.fb.db;
+    sync.status = 'loading'; scheduleRender();
+    try {
+      let mem = await db.doc('members/' + u.uid).get();
+      const pending = normCode(localStorage.getItem(INVITE_KEY));
+      if (!mem.exists && pending) {
+        const r = await joinWithCode(pending, true);
+        if (r === true) mem = await db.doc('members/' + u.uid).get();
+        else { ui.joinErr = r; ui.joinCode = pending; }
+      }
+      if (mem.exists) {
+        const m = mem.data();
+        sync.hid = m.hid;
+        try { const h = await db.doc('households/' + m.hid).get(); sync.hname = h.exists ? h.data().name : ''; } catch (e) { sync.hname = ''; }
+        try { sync.isAdmin = (await db.doc('admins/' + u.uid).get()).exists; } catch (e) { sync.isAdmin = false; }
+        connect(scoped(db, 'households/' + m.hid + '/'));
+        return;
+      }
+      // noch kein Haushalt: gibt es die Haushalte schon (Umzug erledigt)?
+      const boot = await db.doc('system/bootstrap').get();
+      if (boot.exists) { sync.status = 'join'; render(null); return; }
+      // Vor dem Umzug: wie bisher mit dem gemeinsamen Altbestand arbeiten
+      sync.legacy = true;
+      connect(db);
+      db.doc('system/bootstrap').onSnapshot(sn => { if (sn.exists && sync.legacy && !sync.migrating) location.reload(); }, () => {});
+    } catch (e) {
+      console.warn('Haushalt', e);
+      sync.lastErr = (e && (e.code || '') + (e.message ? ': ' + e.message : '')) || 'unbekannt';
+      sync.status = 'join'; ui.joinErr = 'Verbindung zum Speicher klappt gerade nicht – bitte später nochmal.'; render(null);
+    }
+  }
+  // Einladungscode einlösen. Liefert true oder einen Fehlertext.
+  async function joinWithCode(code, quiet) {
+    code = normCode(code);
+    if (code.length < 6) return 'Der Code ist zu kurz.';
+    const db = sync.fb.db, u = sync.user;
+    let inv;
+    try { inv = await db.doc('invites/' + code).get(); } catch (e) { return 'Code konnte nicht geprüft werden – Verbindung?'; }
+    if (!inv.exists) { localStorage.removeItem(INVITE_KEY); return 'Diesen Code gibt es nicht.'; }
+    const d = inv.data();
+    if (!(d.expires > Date.now())) { localStorage.removeItem(INVITE_KEY); return 'Dieser Code ist abgelaufen – bitte um einen neuen.'; }
+    try { await db.doc('members/' + u.uid).set({ hid: d.hid, code, email: u.email || '', role: 'member', at: Date.now() }); }
+    catch (e) { return 'Beitreten hat nicht geklappt (' + ((e && e.code) || 'Fehler') + ').'; }
+    localStorage.removeItem(INVITE_KEY);
+    if (!quiet) location.reload();
+    return true;
+  }
+  function renderJoin() {
+    return `<div class="login"><div class="lbox"><h1>Einkauf</h1><p>Angemeldet als ${esc((sync.user && sync.user.email) || '')}. Dieses Konto gehört noch zu keinem Haushalt.</p>
+      <p>Gib den Einladungscode ein, den du bekommen hast:</p>
+      <input id="joinCode" class="field" autocomplete="off" autocapitalize="characters" placeholder="Einladungscode" value="${esc(ui.joinCode || '')}">
+      ${ui.joinErr ? `<p class="lerr">${esc(ui.joinErr)}</p>` : ''}
+      <button class="btn wide" data-act="join">Beitreten</button>
+      <button class="lforgot" data-act="logout">Abmelden</button></div></div>`;
+  }
+  // Export als Datei: in claude.ai über „downloads“, auf der Website als Download
+  async function downloadText(name, text) {
+    let dl = null; try { dl = window.claude && await window.claude.use('downloads'); } catch (e) { dl = null; }
+    if (dl) { await dl.save({ filename: name, data: text }); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  // Umzug: Altbestand → erster Haushalt, eigenes Konto wird Verwalter
+  async function migrateToHouseholds(name) {
+    const db = sync.fb.db, u = sync.user;
+    sync.migrating = true;
+    const step = t => { ui.mig = t; render(null); };
+    try {
+      step('Sichere eure Daten …');
+      await flush();
+      const ent = entities();
+      const backup = { exportedAt: new Date().toISOString(), config: ent.config, history: ent.history };
+      for (const c of COLS) backup[c] = Object.entries(ent[c]).map(([id, data]) => ({ id, data }));
+      try { await downloadText('einkauf-sicherung-vor-umzug.json', JSON.stringify(backup)); } catch (e) { /* Sicherung bleibt zusätzlich im Speicher */ }
+      try { localStorage.setItem('einkauf-sicherung-vor-umzug', JSON.stringify(backup)); } catch (e) { /* zu groß für den Gerätespeicher */ }
+      const hid = slugify(name) + '-' + newCode().slice(0, 4).toLowerCase();
+      step('Lege euren Haushalt an …');
+      await db.batch([
+        { path: 'system/bootstrap', data: { admin: u.uid, hid, at: Date.now() } },
+        { path: 'admins/' + u.uid, data: { email: u.email || '', at: Date.now() } },
+        { path: 'households/' + hid, data: { name, createdBy: u.uid, at: Date.now() } },
+        { path: 'members/' + u.uid, data: { hid, email: u.email || '', role: 'admin', at: Date.now() } },
+      ]);
+      const base = 'households/' + hid + '/';
+      const jobs = [];
+      for (const c of COLS) for (const [id, data] of Object.entries(ent[c])) jobs.push(() => db.doc(base + c + '/' + id).set(data));
+      jobs.push(() => db.doc(base + 'config/main').set(ent.config));
+      jobs.push(() => db.doc(base + 'meta/history').set(ent.history));
+      let done = 0;
+      for (let i = 0; i < jobs.length; i += 10) {
+        await Promise.all(jobs.slice(i, i + 10).map(f => retry(f)));
+        done = Math.min(jobs.length, i + 10); step(`Kopiere eure Daten … ${done} von ${jobs.length}`);
+      }
+      step('Prüfe die Kopie …');
+      for (const c of COLS) {
+        const n = (await db.collection(base + c).getAll()).length, want = Object.keys(ent[c]).length;
+        if (n !== want) throw new Error(`${c}: ${n} statt ${want} kopiert`);
+      }
+      const code = await createInvite(hid);
+      localStorage.setItem('einkauf-umzug-code', code);
+      step('');
+      location.reload();
+    } catch (e) {
+      console.warn('Umzug', e);
+      sync.migrating = false;
+      ui.mig = ''; ui.migErr = 'Umzug hat nicht geklappt: ' + ((e && (e.message || e.code)) || 'Fehler') + '. Es ist nichts verloren – eure Daten sind unverändert.';
+      render(null);
+    }
+  }
+  // Neuen Haushalt anlegen (nur Verwalter): Rezeptbuch und Einstellungen als Kopie, Liste/Plan/Vorrat leer
+  async function createHousehold(name) {
+    const db = sync.fb.db;
+    const hid = slugify(name) + '-' + newCode().slice(0, 4).toLowerCase();
+    const base = 'households/' + hid + '/';
+    ui.hhBusy = 'Lege „' + name + '“ an …'; render(null);
+    try {
+      await db.doc('households/' + hid).set({ name, createdBy: sync.user.uid, at: Date.now() });
+      const ent = entities();
+      const jobs = Object.entries(ent.recipes).filter(([, r]) => !r.deletedAt).map(([id, data]) => () => db.doc(base + 'recipes/' + id).set(data));
+      for (let i = 0; i < jobs.length; i += 10) {
+        await Promise.all(jobs.slice(i, i + 10).map(f => retry(f)));
+        ui.hhBusy = `Kopiere Rezepte … ${Math.min(jobs.length, i + 10)} von ${jobs.length}`; render(null);
+      }
+      // Einstellungen (Märkte, Kategorien, gelernte Zuordnungen) übernehmen; Zusatzpakete gelten als schon geladen
+      const cfg = JSON.parse(JSON.stringify(ent.config));
+      await db.doc(base + 'meta/history').set({ h: {} });
+      await db.doc(base + 'config/main').set(cfg); // zuletzt: erst jetzt gilt der Haushalt als fertig
+      const code = await createInvite(hid);
+      ui.hhBusy = ''; ui.hhNew = { name, code };
+      await loadHouseholds();
+    } catch (e) {
+      console.warn('Haushalt anlegen', e);
+      ui.hhBusy = ''; ui.hhErr = 'Anlegen hat nicht geklappt: ' + ((e && (e.message || e.code)) || 'Fehler');
+      render(null);
+    }
+  }
+  async function loadHouseholds() {
+    const db = sync.fb.db;
+    try {
+      const hs = await db.collection('households').getAll();
+      const ms = await db.collection('members').getAll();
+      ui.hhList = hs.map(h => ({ id: h.id, name: h.data().name, members: ms.filter(m => m.data().hid === h.id).map(m => m.data().email || '?') }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } catch (e) { ui.hhList = []; ui.hhErr = 'Haushalte konnten nicht geladen werden.'; }
+    render(null);
+  }
+  function shareInvite(code, who) {
+    const url = location.href.split('#')[0].split('?')[0];
+    const text = `${who ? who + ', d' : 'D'}u bist zu unserer Einkaufs-App eingeladen: ${url}\nDort auf „Registrieren“ tippen und diesen Code eingeben: ${code}\n(Gilt ${INVITE_DAYS} Tage.)`;
+    if (navigator.share) navigator.share({ text }).catch(() => {});
+    else { try { navigator.clipboard.writeText(text); showToast('Einladung kopiert'); } catch (e) { /* nichts */ } }
+  }
+  function renderHouseholdSettings() {
+    if (sync.mode !== 'firebase' || !sync.user) return '';
+    let h = '';
+    if (sync.legacy) {
+      h += `<div class="sec"><h2>Haushalte einrichten</h2><p>Damit weitere Familien die App mit eigener Liste nutzen können, ziehen eure Daten einmalig in einen eigenen Haushalt. Du wirst dabei Verwalter. Vorher wird automatisch eine Sicherung heruntergeladen; die alten Daten bleiben zusätzlich erhalten.</p>`;
+      if (ui.mig) h += `<p class="aibusy"><span class="spin"></span>${esc(ui.mig)}</p>`;
+      else {
+        h += `<input class="field" id="hhMigName" placeholder="Name eures Haushalts, z. B. Familie Muster" value="${esc(ui.hhMigName || '')}" autocomplete="off">`;
+        if (ui.migErr) h += `<p class="lerr">${esc(ui.migErr)}</p>`;
+        h += `<button class="btn" data-act="hhmigrate">Umzug starten</button>`;
+      }
+      return h + '</div>';
+    }
+    if (!sync.hid) return '';
+    h += `<div class="sec"><h2>Haushalt${sync.hname ? ' · ' + esc(sync.hname) : ''}</h2><p>Wer mit einem Code beitritt, sieht dieselbe Liste, denselben Plan und dieselben Rezepte wie ihr.</p>`;
+    const umzug = localStorage.getItem('einkauf-umzug-code');
+    if (umzug) h += `<p class="okbox">Umzug erledigt ✓ Für deine Frau bzw. deinen Mann: nach dem nächsten Öffnen der App diesen Code eingeben: <b class="code">${esc(umzug)}</b></p><button class="btn ghost" data-act="hhshare" data-code="${esc(umzug)}">Code teilen</button> <button class="btn ghost slim" data-act="hhumzugok">Erledigt</button>`;
+    if (ui.myInvite) h += `<p>Einladungscode (${INVITE_DAYS} Tage gültig): <b class="code">${esc(ui.myInvite)}</b></p><button class="btn ghost" data-act="hhshare" data-code="${esc(ui.myInvite)}">Einladung teilen</button>`;
+    else h += `<button class="btn ghost" data-act="hhinvite">Mitglied einladen</button>`;
+    h += '</div>';
+    if (sync.isAdmin) {
+      h += `<div class="sec"><h2>Haushalte verwalten</h2>`;
+      if (!ui.hhList) h += `<button class="btn ghost" data-act="hhload">Haushalte anzeigen</button>`;
+      else h += `<ul class="hhlist">${ui.hhList.map(x => `<li><span><b>${esc(x.name)}</b>${x.id === sync.hid ? ' (ihr)' : ''}</span><small>${esc(x.members.join(', ') || 'noch niemand beigetreten')}</small><button class="btn ghost slim" data-act="hhinv" data-hid="${esc(x.id)}">Code</button></li>`).join('')}</ul>`;
+      if (ui.hhCode) h += `<p>Code für ${esc(ui.hhCode.name)}: <b class="code">${esc(ui.hhCode.code)}</b></p><button class="btn ghost" data-act="hhshare" data-code="${esc(ui.hhCode.code)}">Einladung teilen</button>`;
+      if (ui.hhNew) h += `<p class="okbox">„${esc(ui.hhNew.name)}“ ist angelegt (mit Kopie eures Rezeptbuchs). Einladungscode: <b class="code">${esc(ui.hhNew.code)}</b></p><button class="btn ghost" data-act="hhshare" data-code="${esc(ui.hhNew.code)}">Einladung teilen</button>`;
+      if (ui.hhBusy) h += `<p class="aibusy"><span class="spin"></span>${esc(ui.hhBusy)}</p>`;
+      else h += `<input class="field" id="hhName" placeholder="Neuer Haushalt, z. B. Familie Müller" autocomplete="off" value="${esc(ui.hhNameDraft || '')}"><button class="btn" data-act="hhcreate">Haushalt anlegen</button>`;
+      if (ui.hhErr) h += `<p class="lerr">${esc(ui.hhErr)}</p>`;
+      h += '</div>';
+    }
+    return h;
+  }
+  // Eingaben in diesen Feldern merken, damit ein Neuzeichnen im Hintergrund sie nicht löscht
+  const KEEP_FIELDS = { hhMigName: 'hhMigName', hhName: 'hhNameDraft', joinCode: 'joinCode' };
+  document.addEventListener('input', e => { const k = KEEP_FIELDS[e.target && e.target.id]; if (k) ui[k] = e.target.value; }, true);
+  async function householdAction(a, el) {
+    if (a === 'join') {
+      const code = (document.getElementById('joinCode') || {}).value || '';
+      ui.joinCode = code; ui.joinErr = 'Prüfe den Code …'; render(null);
+      const r = await joinWithCode(code);
+      if (r !== true) { ui.joinErr = r; render({ sel: '#joinCode', pos: 'end' }); }
+      return;
+    }
+    if (a === 'hhmigrate') {
+      const name = ((document.getElementById('hhMigName') || {}).value || '').trim();
+      ui.hhMigName = name;
+      if (!name) { ui.migErr = 'Bitte einen Namen für euren Haushalt eingeben.'; render(null); return; }
+      ui.migErr = ''; migrateToHouseholds(name); return;
+    }
+    if (a === 'hhinvite') {
+      try { ui.myInvite = await createInvite(sync.hid); } catch (e) { showToast('Code konnte nicht erzeugt werden'); }
+      render(null); return;
+    }
+    if (a === 'hhshare') { shareInvite(el.dataset.code); return; }
+    if (a === 'hhumzugok') { localStorage.removeItem('einkauf-umzug-code'); render(null); return; }
+    if (a === 'hhload') { loadHouseholds(); return; }
+    if (a === 'hhinv') {
+      const x = (ui.hhList || []).find(y => y.id === el.dataset.hid);
+      try { ui.hhCode = { name: x ? x.name : el.dataset.hid, code: await createInvite(el.dataset.hid) }; } catch (e) { showToast('Code konnte nicht erzeugt werden'); }
+      render(null); return;
+    }
+    if (a === 'hhcreate') {
+      const name = ((document.getElementById('hhName') || {}).value || '').trim();
+      ui.hhErr = '';
+      if (!name) { ui.hhErr = 'Bitte einen Namen eingeben.'; render(null); return; }
+      ui.hhNameDraft = ''; createHousehold(name); return;
+    }
+  }
+
   async function startSync() {
     if (window.__fbBoot) {
       // Eigene Website: Firebase (Anmeldung mit E-Mail und Passwort)
@@ -3255,8 +3556,8 @@ Regeln:
       sync.fb = fb;
       fb.onUser(u => {
         sync.user = u || null;
-        if (u && !sync.db) { sync.status = 'loading'; connect(fb.db); scheduleRender(); }
-        else if (!u) { if (sync.db) { location.reload(); return; } sync.status = 'login'; render(null); }
+        if (u && !sync.db && !sync.resolving) { sync.resolving = true; resolveHousehold(u); }
+        else if (!u) { if (sync.db) { location.reload(); return; } sync.resolving = false; sync.status = 'login'; render(null); }
       });
       return;
     }
@@ -3313,7 +3614,7 @@ Regeln:
   document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 60));
   render(null);
   // für Tests und Fehlersuche
-  window.__app = { get state() { return state; }, sync, aiRun, aiErrorText, aiLogRead, AI_TASKS };
+  window.__app = { get state() { return state; }, get ui() { return ui; }, sync, aiRun, aiErrorText, aiLogRead, AI_TASKS };
 })();
 </script>
 <script>
