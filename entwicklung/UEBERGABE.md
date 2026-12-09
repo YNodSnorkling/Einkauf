@@ -47,7 +47,7 @@ entwicklung/
     logic.js            reine Logik: Zeilen lesen, Kategorien/Wörterbuch (~1.280 Stämme, Tippfehler),
                         Zutaten lesen, Mengen, Datum/KW
     app.js              die ganze App (Zustand, Darstellung, Liste, Plan, Rezepte, Vorrat, Sync, KI, Haushalte)
-    app.css             Aussehen (dunkles Keep-Grau #4e5269, Akzent #ffc964)
+    app.css             Aussehen (dunkles Grau #353849, Akzent #ffc964)
     site/               Service Worker (sw.js), Manifest, Icons, rezepte-paket-1.json
   img/                  Fotos, die in eingebaute Rezepte eingebettet werden
   pack/                 Ursprung des Rezeptpakets (rezepte.txt) und Bild-Zuordnung (bilder.py)
