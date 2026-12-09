@@ -200,7 +200,8 @@
     const cb = `<button class="cb" ${p.kind === 'sep' && !r.done && !isActive ? 'disabled' : ''} aria-label="Abhaken"><span class="box">${r.done ? ICON.check : ''}</span></button>`;
     const cat = state.sortMarket && !r.done && p.kind === 'item' ? `<button class="catbtn">${esc(catName(L.categorize(p.key, ovr(state.sortMarket))))}</button>` : '';
     const lab = rowLabel(r);
-    return `<li class="${cls}" data-id="${r.id}">${handle}${cb}<div class="tcol ${lab ? 'haslab' : ''}"><textarea class="txt" rows="1" value="${esc(shown)}" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" spellcheck="false">${esc(shown)}</textarea>${lab ? `<span class="plab">${esc(lab)}</span>` : ''}</div>${cat}<button class="del" aria-label="Löschen">${ICON.x}</button></li>`
+    const olab = !r.done && !isActive && p.kind === 'item' ? offerTag(p.key) : '';
+    return `<li class="${cls}" data-id="${r.id}">${handle}${cb}<div class="tcol ${lab || olab ? 'haslab' : ''}"><textarea class="txt" rows="1" value="${esc(shown)}" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" spellcheck="false">${esc(shown)}</textarea>${lab ? `<span class="plab">${esc(lab)}</span>` : ''}${olab}</div>${cat}<button class="del" aria-label="Löschen">${ICON.x}</button></li>`
       + (isActive ? suggHtml(r) : '');
   }
 
@@ -217,8 +218,9 @@
   function renderList() {
     const sm = state.sortMarket && market(state.sortMarket);
     let h = `<header class="top wrap"><h1>Einkauf</h1>`;
-    if (sm) h += `<span class="chip" data-act="sort">${esc(sm.name)}<button class="x" data-act="unsort" aria-label="Sortierung aufheben">${ICON.xs}</button></span>`;
+    if (sm) h += `<span class="chip" data-act="sort">${mLogo(sm.id)}${esc(sm.name)}<button class="x" data-act="unsort" aria-label="Sortierung aufheben">${ICON.xs}</button></span>`;
     h += `<button class="icon-btn" data-act="sort" aria-label="Sortieren">${ICON.sort}</button><button class="icon-btn" data-act="settings" aria-label="Einstellungen">${ICON.gear}</button></header><main class="wrap">`;
+    h += offerBar();
 
     if (sm) {
       const res = L.sortForMarket(openRows(), sm, state.categories, ovr(sm.id));
@@ -295,7 +297,7 @@
     if (ui.sheet.type === 'sort') {
       let h = '<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop><h3>Sortieren für</h3>';
       for (const m of state.markets) {
-        h += `<div class="optrow"><button class="opt ${state.sortMarket === m.id ? 'sel' : ''}" data-market="${m.id}"><span class="radio"></span>${esc(m.name)}${state.defaultMarket === m.id ? '<span class="sub">Standard</span>' : ''}</button><button class="icon-btn" data-edit="${m.id}" aria-label="Laufweg ${esc(m.name)} bearbeiten">${ICON.pen}</button></div>`;
+        h += `<div class="optrow"><button class="opt ${state.sortMarket === m.id ? 'sel' : ''}" data-market="${m.id}"><span class="radio"></span>${mLogo(m.id)}${esc(m.name)}${state.defaultMarket === m.id ? '<span class="sub">Standard</span>' : ''}</button><button class="icon-btn" data-edit="${m.id}" aria-label="Laufweg ${esc(m.name)} bearbeiten">${ICON.pen}</button></div>`;
       }
       h += `<button class="opt ${!state.sortMarket ? 'sel' : ''}" data-market=""><span class="radio"></span>Eigene Reihenfolge</button><button class="btn ghost" data-act="mAddFromSheet">+ Supermarkt</button>`;
       return h + '</div></div>';
@@ -336,7 +338,7 @@
       return h + '</div></div></div>';
     }
     h += '<div class="sec"><h2>Supermärkte und Laufwege</h2>';
-    for (const m of state.markets) h += `<button class="opt" data-edit="${m.id}">${esc(m.name)}${state.defaultMarket === m.id ? '<span class="sub">Standard</span>' : ''}</button>`;
+    for (const m of state.markets) h += `<button class="opt" data-edit="${m.id}">${mLogo(m.id)}${esc(m.name)}${state.defaultMarket === m.id ? '<span class="sub">Standard</span>' : ''}</button>`;
     h += '<button class="btn ghost" data-act="mAdd">+ Supermarkt</button></div>';
     h += '<div class="sec"><h2>Kategorien</h2><p>Namen direkt antippen und ändern. Neue Kategorien erscheinen in allen Märkten vor „Sonstiges“; die Reihenfolge legt ihr pro Markt im Laufweg fest.</p><ul class="rows">';
     for (const c of state.categories) {
@@ -548,6 +550,8 @@
     if (a === 'sort') { activeId = null; ui.sheet = { type: 'sort' }; render(null); return; }
     if (a === 'aitest') { aiTest(); return; }
     if (a === 'offertest') { offerTest(); return; }
+    if (a === 'offcheck') { offerCheck(); return; }
+    if (a === 'offtoggle') { ui.offOpen = !ui.offOpen; render(null); return; }
     if (a === 'closeSheet') { ui.sheet = null; render(null); return; }
     if (a === 'settings') { activeId = null; ui.page = 'settings'; ui.editMarket = null; ui.confirmDel = false; render(null); return; }
     if (a === 'back') {
@@ -1147,6 +1151,7 @@ Regeln:
     ideas: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], thinking: 'LOW', timeout: 40000 },
     recipe: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000 },
     recipeUrl: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
+    offerMatch: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000 },
     offers: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
     test: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], thinking: null, timeout: 20000 },
   };
@@ -1329,6 +1334,163 @@ Regeln:
       } catch (e) { row.text = 'Fehler: ' + (aiKind(e) === 'fatal' ? aiErrorText(e) : aiErrorDetail(e, true)); }
       render(null);
     }
+  }
+  // ---------- Angebote der Woche: holen, mit der Liste abgleichen, anzeigen ----------
+  // Logos der Märkte (Wikimedia Commons, werden direkt von dort geladen)
+  const LOGOS = {
+    aldi: 'https://upload.wikimedia.org/wikipedia/commons/e/e5/Aldi_S%C3%BCd_2017_logo.svg',
+    lidl: 'https://upload.wikimedia.org/wikipedia/commons/b/b2/Lidl_logo.svg',
+    rewe: 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Logo_REWE.svg',
+    globus: 'https://upload.wikimedia.org/wikipedia/commons/4/4a/Globus_SB-Warenhaus_logo.svg',
+    wasgau: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/WASGAU_Unternehmenslogo_Stand_2022.png/250px-WASGAU_Unternehmenslogo_Stand_2022.png',
+  };
+  const logoFail = new Set();
+  // Logo nicht ladbar (z. B. offline): ab dann ohne Logo
+  window.__logoFail = img => { logoFail.add(img.dataset.m); document.querySelectorAll(`img.mlogo[data-m="${img.dataset.m}"]`).forEach(i => i.remove()); scheduleRender(); };
+  function mLogo(id, cls = '') {
+    if (LOGOS[id] && !logoFail.has(id)) return `<img class="mlogo ${cls}" data-m="${id}" src="${LOGOS[id]}" alt="" onerror="__logoFail(this)">`;
+    if (id === 'hit') return `<span class="mlogo hitlogo ${cls}">HIT</span>`;
+    return '';
+  }
+  // Woher die Angebote kommen (nur Märkte, deren Angebote Gemini lesen kann)
+  const OFFER_SOURCES = {
+    aldi: () => [['', '?page=2', '?page=3'].map(q => 'https://www.aldi-sued.de/produkte/wochenangebote/k/1588161426582123' + q)],
+    rewe: () => {
+      const nat = c => 'https://www.rewe.de/angebote/nationale-angebote/' + c + '/';
+      return [
+        ['https://www.rewe.de/angebote/wachenheim/840027/rewe-weinstr-95/', ...['obst-und-gemuese', 'bedientheke', 'kuehlung'].map(nat)],
+        ['schnell-und-einfach', 'tiefkuehl', 'fruehstueck', 'kochen-und-backen'].map(nat),
+        ['suesses-und-salziges', 'alkoholfreie-getraenke', 'drogerie', 'haushalt'].map(nat),
+      ];
+    },
+    globus: () => {
+      const kw = String(L.isoWeek(L.iso(new Date()))).padStart(2, '0');
+      const page = n => `https://www.globus.de/faltblatt_online/aktuelle_woche/nst/ressources/pdfs/Faltblatt_KW${kw}_Seite_${n}.pdf`;
+      return [[1, 2, 3, 4, 5, 6, 7, 8].map(page), [9, 10, 11, 12, 13, 14, 15, 16].map(page)];
+    },
+  };
+  const OFFER_KEY = 'einkauf-angebote';
+  let offers = (() => { try { return JSON.parse(localStorage.getItem(OFFER_KEY) || 'null'); } catch (e) { return null; } })();
+  function offersKeep() { try { localStorage.setItem(OFFER_KEY, JSON.stringify(offers)); } catch (e) { /* nur Zwischenspeicher */ } }
+  const offerWeek = () => L.mondayOf(L.iso(new Date()));
+  const offerItems = () => openRows().map(r => L.parseLine(r.text)).filter(p => p.kind === 'item' && p.key);
+  const offerSig = () => [...new Set(offerItems().map(p => p.key))].sort().join('|');
+  const curOffers = () => offers && offers.week === offerWeek() ? offers : null;
+  const curMatch = () => { const o = curOffers(); return o && o.match ? o.match : null; };
+  async function offersSave(o) {
+    offers = o; offersKeep();
+    if (sync.db && sync.ready) { try { await sync.db.doc('meta/offers').set(JSON.parse(JSON.stringify(offers))); } catch (e) { console.warn('Angebote speichern', e); } }
+  }
+  // Angebote eines Markts holen (mehrere Anfragen, je bis zu 8 Seiten)
+  async function fetchMarketOffers(id) {
+    const items = [], seen = new Set(); let gueltig = '', lastErr = '';
+    for (const urls of OFFER_SOURCES[id]()) {
+      try {
+        const r = await aiRun('offers', { prompt: OFFER_PROMPT(urls), json: true });
+        if (r && r.gueltig && !gueltig) gueltig = String(r.gueltig);
+        for (const x of (r && Array.isArray(r.angebote) ? r.angebote : [])) {
+          const n = String(x && x.name || '').trim(); if (!n) continue;
+          const k = n.toLowerCase(); if (seen.has(k)) continue; seen.add(k);
+          items.push({ n: n.slice(0, 120), p: String(x.preis || '').slice(0, 30) });
+        }
+        if (r && r.fehler && !items.length) lastErr = String(r.fehler);
+      } catch (e) { if (aiKind(e) === 'fatal') throw e; lastErr = aiErrorText(e); }
+    }
+    return items.length ? { at: Date.now(), gueltig, items: items.slice(0, 400) } : { at: Date.now(), gueltig, items: [], err: lastErr || 'keine Angebote gefunden' };
+  }
+  async function offerCheck() {
+    if (!aiReady()) { showToast('KI gibt es nur in der eigenen Website-Version'); return; }
+    if (ui.offBusy) return;
+    ui.offErr = '';
+    try {
+      // 1. Angebote dieser Woche (einmal pro Woche für den ganzen Haushalt)
+      // mit einer eigenen Kopie arbeiten, damit gleichzeitige Änderungen von anderen Geräten nichts überschreiben
+      const o = curOffers() ? JSON.parse(JSON.stringify(offers)) : { week: offerWeek(), at: Date.now(), markets: {} };
+      const want = state.markets.map(m => m.id).filter(id => OFFER_SOURCES[id]);
+      for (const id of want) {
+        const have = o.markets[id];
+        // schon da – oder erst vor Kurzem vergeblich versucht (dann frühestens nach 6 Stunden nochmal)
+        if (have && ((have.items && have.items.length) || Date.now() - (have.at || 0) < 6 * 3600e3)) continue;
+        ui.offBusy = `Hole Angebote: ${(market(id) || {}).name || id} …`; render(null);
+        o.markets[id] = await fetchMarketOffers(id);
+        o.at = Date.now();
+        await offersSave(o);
+      }
+      // 2. Abgleich mit der offenen Liste
+      const items = [...new Map(offerItems().map(p => [p.key, p])).values()];
+      if (!items.length) { o.match = { sig: offerSig(), at: Date.now(), rows: {} }; await offersSave(o); return; }
+      const lines = [], ref = {};
+      for (const id of want) {
+        const mk = o.markets[id]; if (!mk || !mk.items) continue;
+        mk.items.forEach((x, i) => { const code = id + (i + 1); ref[code] = { m: id, n: x.n, p: x.p }; lines.push(`${code}: ${x.n}${x.p ? ' – ' + x.p : ''}`); });
+      }
+      if (!lines.length) throw new Error('Keine Angebote lesbar');
+      ui.offBusy = 'Gleiche die Liste mit den Angeboten ab …'; render(null);
+      const prompt = 'Einkaufsliste (Nummer: Eintrag):\n' + items.map((p, i) => `${i + 1}: ${p.label}`).join('\n') +
+        '\n\nAngebote dieser Woche (Kürzel: Produkt – Preis):\n' + lines.join('\n') +
+        '\n\nOrdne jedem Listeneintrag die passenden Angebote zu. Regeln:\n' +
+        '- "genau": Das Angebot ist genau diese Art Produkt (z. B. „Lachs“ ↔ „Lachsfilet 500 g“, „Butter“ ↔ „Weihenstephan Butter“).\n' +
+        '- "aehnlich": Der Eintrag ist allgemein und das Angebot ist eine mögliche Sorte davon (z. B. „Käse“ ↔ „Gouda in Scheiben“).\n' +
+        '- Kein Treffer bei bloß verwandten Produkten (z. B. „Milch“ ↔ „Milchschokolade“, „Äpfel“ ↔ „Apfelsaft“, „Tomaten“ ↔ „Ketchup“).\n' +
+        '- Höchstens 2 Angebote je Markt und Eintrag. Einträge ohne Treffer weglassen. Im Zweifel keinen Treffer.\n' +
+        'Antworte nur mit JSON: {"treffer": [{"e": Nummer des Eintrags, "a": "Kürzel des Angebots", "g": "genau" oder "aehnlich"}]}';
+      const schema = S.obj({ treffer: S.arr(S.obj({ e: S.int, a: S.str, g: { type: 'string', enum: ['genau', 'aehnlich'] } })) });
+      const r = await aiRun('offerMatch', { prompt, schema });
+      const rows = {};
+      for (const t of (r && Array.isArray(r.treffer) ? r.treffer : [])) {
+        const p = items[(+t.e || 0) - 1], o = ref[String(t.a || '').trim().toLowerCase()];
+        if (!p || !o) continue;
+        const list = rows[p.key] || (rows[p.key] = []);
+        if (list.filter(x => x.m === o.m).length >= 2 || list.some(x => x.m === o.m && x.n === o.n)) continue;
+        list.push({ ...o, g: t.g === 'aehnlich' ? 'a' : 'g' });
+      }
+      o.match = { sig: offerSig(), at: Date.now(), rows };
+      await offersSave(o);
+    } catch (e) {
+      console.warn('Angebote', e);
+      ui.offErr = /Keine Angebote lesbar/.test(String(e && e.message)) ? 'Diese Woche konnte Gemini keine Angebote lesen.' : aiErrorText(e);
+    } finally { ui.offBusy = ''; render(null); }
+  }
+  // Treffer je Markt: genau = 1, ähnlich = ½ (je Eintrag zählt der beste Treffer eines Markts)
+  function offerScores() {
+    const mt = curMatch(); if (!mt) return null;
+    const sc = {}, keys = new Set(offerItems().map(p => p.key));
+    for (const k of keys) {
+      const best = {};
+      for (const x of mt.rows[k] || []) best[x.m] = Math.max(best[x.m] || 0, x.g === 'a' ? .5 : 1);
+      for (const [m, v] of Object.entries(best)) sc[m] = (sc[m] || 0) + v;
+    }
+    return Object.entries(sc).sort((a, b) => b[1] - a[1]);
+  }
+  const fmtScore = v => String(v).replace('.5', '½').replace(/^0½$/, '½');
+  function offerTag(key) {
+    const mt = curMatch(); const list = mt && mt.rows[key]; if (!list || !list.length) return '';
+    const byM = []; for (const x of list) if (!byM.some(y => y.m === x.m)) byM.push(x);
+    return `<span class="olab">${byM.slice(0, 3).map(x => `<span class="oitem ${x.g === 'a' ? 'sim' : ''}">${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}${x.p ? esc(x.p) : ''}</span>`).join('')}</span>`;
+  }
+  function offerBar() {
+    if (!aiReady() || !offerItems().length) return '';
+    if (ui.offBusy) return `<div class="offbar"><span class="offbusy">${esc(ui.offBusy)}</span></div>`;
+    const err = ui.offErr ? `<span class="offerr">${esc(ui.offErr)}</span>` : '';
+    const sc = offerScores();
+    if (!sc) return `<div class="offbar">${err}<button class="offbtn" data-act="offcheck">Angebote prüfen</button></div>`;
+    const stale = curMatch().sig !== offerSig();
+    let h = `<div class="offbar"><button class="offsum" data-act="offtoggle" aria-label="Angebote anzeigen"><span class="offt">Angebote</span>`;
+    h += sc.length ? sc.map(([m, v], i) => `<span class="offm ${i === 0 ? 'best' : ''}">${mLogo(m) || `<span class="mname">${esc((market(m) || {}).name || m)}</span>`}<b>${fmtScore(v)}</b></span>`).join('') : '<span class="offnone">keine Treffer</span>';
+    h += `</button>${err}<button class="offbtn ${stale ? 'stale' : ''}" data-act="offcheck">${stale ? 'neu prüfen' : '↻'}</button></div>`;
+    if (ui.offOpen) {
+      const mt = curMatch(), o = curOffers();
+      h += '<div class="offdetail">';
+      for (const [m] of sc) {
+        h += `<div class="offmk"><div class="offmh">${mLogo(m)}${esc((market(m) || {}).name || m)}${o.markets[m] && o.markets[m].gueltig ? ` <small>${esc(o.markets[m].gueltig)}</small>` : ''}</div><ul>`;
+        for (const p of offerItems()) for (const x of (mt.rows[p.key] || []).filter(x => x.m === m)) h += `<li><b>${esc(p.label)}</b> → ${esc(x.n)}${x.p ? ' · ' + esc(x.p) : ''}${x.g === 'a' ? ' <small>(ähnlich)</small>' : ''}</li>`;
+        h += '</ul></div>';
+      }
+      const none = state.markets.filter(m => !OFFER_SOURCES[m.id]).map(m => m.name);
+      if (none.length) h += `<p class="dimt">Ohne Online-Angebote: ${esc(none.join(', '))}.</p>`;
+      h += '</div>';
+    }
+    return h;
   }
   // Ausschnitt [ymin, xmin, ymax, xmax] (0–1000) aus einem Foto schneiden
   function cropImg(img, box) {
@@ -2734,6 +2896,7 @@ Regeln:
       db.doc('config/main').onSnapshot(s => onDoc('config', s), err);
       db.doc('meta/history').onSnapshot(s => onDoc('history', s), err);
     } catch (e) { sync.status = 'local'; sync.db = null; return; }
+    try { db.doc('meta/offers').onSnapshot(s => { if (s && s.exists && !ui.offBusy) { const d = s.data(); if (d && d.week && (!offers || d.at >= (offers.at || 0) || (d.match && (d.match.at || 0) > ((offers.match || {}).at || 0)))) { offers = d; offersKeep(); scheduleRender(); } } }, () => {}); } catch (e) { /* Angebote sind Zusatz */ }
     setTimeout(() => { if (!sync.ready && sync.db) { sync.status = 'slow'; scheduleRender(); } }, 10000);
     setInterval(() => { if (sync.ready) flush(); }, 20000);
   }

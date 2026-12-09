@@ -25,6 +25,18 @@ window.__aiSim = async req => {
 window.__aiAnswer = req => {
   const p = req.prompt;
   if (/Antworte nur mit: OK/.test(p)) return 'OK';
+  if (/Ordne jedem Listeneintrag/.test(p)) {
+    window.__matchPrompt = p;
+    const items = p.split('(Nummer: Eintrag):\n')[1].split('\n\n')[0].split('\n').map(l => l.match(/^(\d+): (.+)$/)).filter(Boolean);
+    const code = (m, name) => { const r = new RegExp('^(' + m + '\\d+): ' + name, 'm').exec(p); return r && r[1]; };
+    const treffer = [];
+    for (const [, e, label] of items) {
+      if (/lachs/i.test(label)) { for (const m of ['aldi', 'globus']) { const c = code(m, 'Lachsfilet'); if (c) treffer.push({ e: +e, a: c, g: 'genau' }); } }
+      if (/äpfel/i.test(label)) { const c = code('globus', 'Äpfel'); if (c) treffer.push({ e: +e, a: c, g: 'aehnlich' }); }
+    }
+    treffer.push({ e: 99, a: 'aldi1', g: 'genau' }, { e: 1, a: 'gibtsnicht7', g: 'genau' }); // Unsinn wird ignoriert
+    return { treffer };
+  }
   if (/„Zum Prospekt“/.test(p)) return { url: 'https://wasgau-dlog.1kcloud.com/abc123/' };
   if (/Angebote, die du dort findest/.test(p)) {
     window.__offerPrompts = (window.__offerPrompts || []).concat([p]);

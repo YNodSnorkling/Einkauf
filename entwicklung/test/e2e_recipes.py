@@ -10,7 +10,9 @@ open_texts = lambda page: page.eval_on_selector_all('#open .row .txt', 'els => e
 
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-    page = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2).new_page()
+    _ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
+    _ctx.route('https://upload.wikimedia.org/**', lambda r: r.fulfill(status=200, content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#888"/></svg>'))  # Markt-Logos ohne Netz
+    page = _ctx.new_page()
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(URL)
