@@ -32,13 +32,14 @@ window.__makeAiCall = function (aiBase) {
       default: return d.enum ? { type: 'STRING', format: 'enum', enum: d.enum } : { type: 'STRING' };
     }
   }
-  return async function call({ model, prompt, images = [], schema = null, url = false, thinking = null, timeout = 45000 }) {
+  return async function call({ model, prompt, images = [], schema = null, url = false, thinking = null, temperature, timeout = 45000 }) {
     const { m, ai } = await aiBase();
     const generationConfig = {};
     if (schema) {
       generationConfig.responseMimeType = 'application/json';
       try { generationConfig.responseSchema = toSchema(m.Schema, schema); } catch (e) { generationConfig.responseSchema = rawSchema(schema); }
     }
+    if (typeof temperature === 'number') generationConfig.temperature = temperature;
     if (thinking) generationConfig.thinkingConfig = { thinkingLevel: (m.ThinkingLevel && m.ThinkingLevel[thinking]) || thinking };
     const params = { model, generationConfig };
     if (url) params.tools = [{ urlContext: {} }];

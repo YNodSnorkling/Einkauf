@@ -284,7 +284,7 @@
       let h = `<div class="scrim" data-act="closeSheet"><div class="sheet offsheet" data-stop><h3>Angebote für „${esc(ui.sheet.key)}“</h3><ul class="offlist">`;
       for (const x of list) {
         const mk = o && o.markets[x.m];
-        h += `<li>${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}<div><b>${esc(x.n)}</b>${x.p ? `<span class="offprice">${esc(x.p)}</span>` : ''}<small>${esc((market(x.m) || {}).name || x.m)}${mk && mk.gueltig ? ' · ' + esc(mk.gueltig) : ''}${x.g === 'a' ? ' · nur ähnlich' : ''}</small></div></li>`;
+        h += `<li>${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}<div><b>${esc(x.n)}</b>${x.p ? `<span class="offprice">${esc(x.p)}</span>` : ''}<small>${esc((market(x.m) || {}).name || x.m)}${mk && mk.gueltig ? ' · ' + esc(mk.gueltig) : ''}${x.g === 'a' ? ' · nur ähnlich' : ''}</small>${x.w ? `<small class="offwhy">${esc(x.w)}</small>` : ''}</div></li>`;
       }
       return h + '</ul><button class="btn wide" data-act="closeSheet">Schließen</button></div></div>';
     }
@@ -1170,7 +1170,7 @@ Regeln:
     ideas: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], thinking: 'LOW', timeout: 40000 },
     recipe: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000 },
     recipeUrl: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
-    offerMatch: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000 },
+    offerMatch: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, temperature: 0 },
     offers: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
     test: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], thinking: null, timeout: 20000 },
   };
@@ -1209,7 +1209,7 @@ Regeln:
       const mark = () => { if (document.hidden) wasHidden = true; };
       document.addEventListener('visibilitychange', mark);
       try {
-        const text = await sync.fb.ai.call({ model, prompt, images, schema: extras && !t.url ? schema : null, url: !!t.url, thinking: extras ? t.thinking : null, timeout: t.timeout });
+        const text = await sync.fb.ai.call({ model, prompt, images, schema: extras && !t.url ? schema : null, url: !!t.url, thinking: extras ? t.thinking : null, temperature: extras ? t.temperature : undefined, timeout: t.timeout });
         const obj = json ? parseAiJson(text) : text;
         aiLog({ task, model, ms: Date.now() - t0, ok: true });
         return obj;
@@ -1397,7 +1397,7 @@ Regeln:
   function offersKeep() { try { localStorage.setItem(OFFER_KEY, JSON.stringify(offers)); } catch (e) { /* nur Zwischenspeicher */ } }
   const offerWeek = () => L.mondayOf(L.iso(new Date()));
   const offerItems = () => openRows().map(r => L.parseLine(r.text)).filter(p => p.kind === 'item' && p.key);
-  const offerSig = () => [...new Set(offerItems().map(p => p.key))].sort().join('|');
+  const offerStale = () => { const mt = curMatch(); return !!mt && offerItems().some(p => !(mt.done || {})[p.key]); };
   const curOffers = () => offers && offers.week === offerWeek() ? offers : null;
   const curMatch = () => { const o = curOffers(); return o && o.match ? o.match : null; };
   async function offersSave(o) {
@@ -1441,35 +1441,51 @@ Regeln:
         await offersSave(o);
       }
       // 2. Abgleich mit der offenen Liste
-      const items = [...new Map(offerItems().map(p => [p.key, p])).values()];
-      if (!items.length) { o.match = { sig: offerSig(), at: Date.now(), rows: {} }; await offersSave(o); return; }
-      const lines = [], ref = {};
-      for (const id of want) {
-        const mk = o.markets[id]; if (!mk || !mk.items) continue;
-        mk.items.forEach((x, i) => { const code = id + (i + 1); ref[code] = { m: id, n: x.n, p: x.p }; lines.push(`${code}: ${x.n}${x.p ? ' – ' + x.p : ''}`); });
+      // Schon geprüfte Einträge behalten ihr Ergebnis (sonst schwankt die Zahl bei jedem Prüfen);
+      // alles neu nur, wenn seitdem neue Angebote dazugekommen sind
+      const old = o.match && o.match.done && (o.match.offAt || 0) >= o.at ? o.match : null;
+      const done = Object.assign({}, old ? old.done : {}), rows = Object.assign({}, old ? old.rows : {});
+      const items = [...new Map(offerItems().map(p => [p.key, p])).values()].filter(p => !done[p.key]);
+      const finish = async () => { o.match = { at: Date.now(), offAt: o.at, done, rows }; await offersSave(o); };
+      if (!items.length) { await finish(); return; }
+      // Vorauswahl: zu jedem Eintrag nur die Angebote, die überhaupt passen könnten
+      const all = [];
+      for (const id of want) { const mk = o.markets[id]; if (mk && mk.items) mk.items.forEach((x, i) => all.push({ code: id + (i + 1), m: id, n: x.n, p: x.p })); }
+      if (!all.length) throw new Error('Keine Angebote lesbar');
+      const names = all.map(x => x.n), ref = {}, blocks = [], asked = [];
+      for (const p of items) {
+        const cand = L.offerCandidates(p.key, names);
+        if (!cand.length) continue;
+        asked.push(p);
+        blocks.push(`Eintrag ${asked.length}: „${p.label}“\n` + cand.map(i => { const x = all[i]; ref[x.code] = x; return `  ${x.code}: ${x.n}${x.p ? ' – ' + x.p : ''}`; }).join('\n'));
       }
-      if (!lines.length) throw new Error('Keine Angebote lesbar');
-      ui.offBusy = 'Gleiche die Liste mit den Angeboten ab …'; render(null);
-      const prompt = 'Einkaufsliste (Nummer: Eintrag):\n' + items.map((p, i) => `${i + 1}: ${p.label}`).join('\n') +
-        '\n\nAngebote dieser Woche (Kürzel: Produkt – Preis):\n' + lines.join('\n') +
-        '\n\nOrdne jedem Listeneintrag die passenden Angebote zu. Regeln:\n' +
-        '- "genau": Das Angebot ist genau diese Art Produkt (z. B. „Lachs“ ↔ „Lachsfilet 500 g“, „Butter“ ↔ „Weihenstephan Butter“).\n' +
-        '- "aehnlich": Der Eintrag ist allgemein und das Angebot ist eine mögliche Sorte davon (z. B. „Käse“ ↔ „Gouda in Scheiben“).\n' +
-        '- Kein Treffer bei bloß verwandten Produkten (z. B. „Milch“ ↔ „Milchschokolade“, „Äpfel“ ↔ „Apfelsaft“, „Tomaten“ ↔ „Ketchup“).\n' +
-        '- Höchstens 2 Angebote je Markt und Eintrag. Einträge ohne Treffer weglassen. Im Zweifel keinen Treffer.\n' +
-        'Antworte nur mit JSON: {"treffer": [{"e": Nummer des Eintrags, "a": "Kürzel des Angebots", "g": "genau" oder "aehnlich"}]}';
-      const schema = S.obj({ treffer: S.arr(S.obj({ e: S.int, a: S.str, g: { type: 'string', enum: ['genau', 'aehnlich'] } })) });
-      const r = await aiRun('offerMatch', { prompt, schema });
-      const rows = {};
+      let r = null;
+      if (asked.length) {
+        ui.offBusy = asked.length === 1 ? `Prüfe Angebote für „${asked[0].label}“ …` : `Prüfe ${asked.length} Einträge …`; render(null);
+        const prompt = 'Für jeden Eintrag einer Einkaufsliste stehen darunter Angebote aus dem Supermarkt-Prospekt (Kürzel: Produkt – Preis). ' +
+          'Entscheide für jedes dieser Angebote, ob man es für den Eintrag kaufen würde.\n\n' + blocks.join('\n\n') +
+          '\n\nRegeln:\n' +
+          '- "genau": Das Angebot ist genau das Produkt, das man für den Eintrag kauft; Marke, Sorte und Packungsgröße sind egal. ' +
+          'Beispiele: „Schinken“ ↔ „Kochschinken“, „Lachs“ ↔ „Lachsfilet 500 g“, „Butter“ ↔ „Weihenstephan Butter“, „Äpfel“ ↔ „Äpfel Elstar 1 kg“.\n' +
+          '- "aehnlich": Der Eintrag ist ein Oberbegriff und das Angebot eine Sorte davon, oder das Angebot ist ein naher Ersatz für denselben Zweck. ' +
+          'Beispiele: „Käse“ ↔ „Gouda in Scheiben“, „Wurst“ ↔ „Salami“, „Hähnchenbrust“ ↔ „Hähnchen-Minutenschnitzel“.\n' +
+          '- kein Treffer (weglassen): ein anderes Produkt, das das Wort nur enthält, daraus gemacht ist oder bloß zur selben Abteilung gehört. ' +
+          'Beispiele: „Milch“ ↔ „Milchschokolade“, „Tomaten“ ↔ „Tomatenmark“, „Schinken“ ↔ „Schinkenwurst“, „Äpfel“ ↔ „Apfelsaft“, „Gurke“ ↔ „Paprika“.\n' +
+          '- Angaben in Klammern beim Eintrag (Sorte, Menge, Zweck) gelten mit: „Milch (laktosefrei)“ passt nicht zu normaler Milch.\n' +
+          '- Im Zweifel kein Treffer. Höchstens 2 Treffer je Markt und Eintrag.\n' +
+          'Antworte nur mit JSON: {"treffer": [{"e": Nummer des Eintrags, "a": "Kürzel", "g": "genau" oder "aehnlich", "w": "Begründung in höchstens 8 Wörtern"}]}';
+        const schema = S.obj({ treffer: S.arr(S.obj({ e: S.int, a: S.str, g: { type: 'string', enum: ['genau', 'aehnlich'] }, w: S.str }, ['w'])) });
+        r = await aiRun('offerMatch', { prompt, schema });
+      }
+      for (const p of items) { done[p.key] = 1; delete rows[p.key]; }
       for (const t of (r && Array.isArray(r.treffer) ? r.treffer : [])) {
-        const p = items[(+t.e || 0) - 1], o = ref[String(t.a || '').trim().toLowerCase()];
-        if (!p || !o) continue;
+        const p = asked[(+t.e || 0) - 1], x = ref[String(t.a || '').trim().toLowerCase()];
+        if (!p || !x) continue;
         const list = rows[p.key] || (rows[p.key] = []);
-        if (list.filter(x => x.m === o.m).length >= 2 || list.some(x => x.m === o.m && x.n === o.n)) continue;
-        list.push({ ...o, g: t.g === 'aehnlich' ? 'a' : 'g' });
+        if (list.filter(y => y.m === x.m).length >= 2 || list.some(y => y.m === x.m && y.n === x.n)) continue;
+        list.push({ m: x.m, n: x.n, p: x.p, g: t.g === 'aehnlich' ? 'a' : 'g', w: String(t.w || '').slice(0, 80) });
       }
-      o.match = { sig: offerSig(), at: Date.now(), rows };
-      await offersSave(o);
+      await finish();
     } catch (e) {
       console.warn('Angebote', e);
       ui.offErr = /Keine Angebote lesbar/.test(String(e && e.message)) ? 'Diese Woche konnte Gemini keine Angebote lesen.' : aiErrorText(e);
@@ -1503,7 +1519,7 @@ Regeln:
     else {
       const sc = offerScores();
       if (sc && sc.length) inner = `${mLogo(sc[0][0]) || `<span class="mname">${esc((market(sc[0][0]) || {}).name || sc[0][0])}</span>`}<b>${fmtScore(sc[0][1])}</b>`;
-      if (sc && curMatch().sig !== offerSig()) cls = 'stale';
+      if (sc && offerStale()) cls = 'stale';
     }
     return `<button class="offhead ${cls} ${ui.offOpen ? 'open' : ''}" data-act="offhead" aria-label="Angebote">${inner}</button>`;
   }
@@ -1514,10 +1530,10 @@ Regeln:
     if (ui.offBusy) return h + `<p class="offbusy">${esc(ui.offBusy)}</p></div>`;
     if (ui.offErr) h += `<p class="offerr">${esc(ui.offErr)}${ui.offDetail ? `<small>${esc(ui.offDetail)}</small>` : ''}</p>`;
     const sc = offerScores(), mt = curMatch(), o = curOffers();
-    const stale = mt && mt.sig !== offerSig();
+    const stale = offerStale();
     h += '<div class="offrow">';
     if (sc) h += sc.length ? sc.map(([m, v], i) => `<span class="offm ${i === 0 ? 'best' : ''}">${mLogo(m) || `<span class="mname">${esc((market(m) || {}).name || m)}</span>`}<b>${fmtScore(v)}</b></span>`).join('') : '<span class="offnone">keine Treffer</span>';
-    h += `<button class="offbtn ${stale ? 'stale' : ''}" data-act="offcheck">${!sc ? 'Angebote prüfen' : stale ? 'neu prüfen' : 'nochmal prüfen'}</button></div>`;
+    h += !sc || stale ? `<button class="offbtn ${stale ? 'stale' : ''}" data-act="offcheck">${!sc ? 'Angebote prüfen' : 'neue Einträge prüfen'}</button></div>` : '<span class="offok">alles geprüft</span></div>';
     if (sc) for (const [m] of sc) {
       h += `<div class="offmk"><div class="offmh">${mLogo(m)}${esc((market(m) || {}).name || m)}${o.markets[m] && o.markets[m].gueltig ? ` <small>${esc(o.markets[m].gueltig)}</small>` : ''}</div><ul>`;
       for (const p of offerItems()) for (const x of (mt.rows[p.key] || []).filter(x => x.m === m)) h += `<li><b>${esc(p.label)}</b> → ${esc(x.n)}${x.p ? ' · ' + esc(x.p) : ''}${x.g === 'a' ? ' <small>(ähnlich)</small>' : ''}</li>`;

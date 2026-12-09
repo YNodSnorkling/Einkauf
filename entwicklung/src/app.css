@@ -436,3 +436,5 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offsheet .offprice { display: block; color: var(--accent); font-size: 17px; font-weight: 600; margin-top: 2px; }
 .offsheet .offlist small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .offsheet .btn.wide { margin: 4px 22px 12px; width: calc(100% - 44px); }
+.offok { margin-left: auto; font-size: 12px; color: var(--dim); }
+.offsheet .offlist small.offwhy { font-style: italic; color: var(--dim); }

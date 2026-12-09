@@ -25,14 +25,16 @@ window.__aiSim = async req => {
 window.__aiAnswer = req => {
   const p = req.prompt;
   if (/Antworte nur mit: OK/.test(p)) return 'OK';
-  if (/Ordne jedem Listeneintrag/.test(p)) {
-    window.__matchPrompt = p;
-    const items = p.split('(Nummer: Eintrag):\n')[1].split('\n\n')[0].split('\n').map(l => l.match(/^(\d+): (.+)$/)).filter(Boolean);
-    const code = (m, name) => { const r = new RegExp('^(' + m + '\\d+): ' + name, 'm').exec(p); return r && r[1]; };
+  if (/ob man es für den Eintrag kaufen würde/.test(p)) {
+    window.__matchPrompts = (window.__matchPrompts || []).concat([p]); window.__matchPrompt = p;
     const treffer = [];
-    for (const [, e, label] of items) {
-      if (/lachs/i.test(label)) { for (const m of ['aldi', 'globus']) { const c = code(m, 'Lachsfilet'); if (c) treffer.push({ e: +e, a: c, g: 'genau' }); } }
-      if (/äpfel/i.test(label)) { const c = code('globus', 'Äpfel'); if (c) treffer.push({ e: +e, a: c, g: 'aehnlich' }); }
+    for (const b of p.split(/\n\n/)) {
+      const m = b.match(/^Eintrag (\d+): „(.+)“\n([\s\S]*)$/); if (!m) continue;
+      const cands = [...m[3].matchAll(/^  (\w+?\d+): (.+?)(?: – |$)/gm)].map(x => ({ a: x[1], n: x[2] }));
+      for (const c of cands) {
+        if (/lachs/i.test(m[2]) && /Lachsfilet/.test(c.n)) treffer.push({ e: +m[1], a: c.a, g: 'genau', w: 'Lachsfilet ist Lachs' });
+        if (/äpfel/i.test(m[2]) && /Äpfel/.test(c.n) && c.a.startsWith('globus')) treffer.push({ e: +m[1], a: c.a, g: 'aehnlich', w: 'andere Sorte' });
+      }
     }
     treffer.push({ e: 99, a: 'aldi1', g: 'genau' }, { e: 1, a: 'gibtsnicht7', g: 'genau' }); // Unsinn wird ignoriert
     return { treffer };

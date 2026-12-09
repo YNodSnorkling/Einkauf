@@ -153,4 +153,18 @@ t('Datum', () => {
   assert.equal(L.weekday('2026-11-29'), 6);
   assert.equal(L.shortDate('2026-12-02'), '2.12.');
 });
+t('Angebote: Vorauswahl', () => {
+  const names = ['Kochschinken 200 g', 'Schinkenwurst', 'Äpfel Elstar 1 kg', 'Apfelsaft 1 l', 'Gouda in Scheiben', 'Lachsfilet 500 g', 'Milchschokolade', 'Bananen', 'Spülmittel'];
+  const c = (k, max) => L.offerCandidates(k, names, max).map(i => names[i]);
+  assert.deepEqual(c('schinken').slice(0, 2), ['Kochschinken 200 g', 'Schinkenwurst']);
+  assert.ok(c('äpfel').includes('Äpfel Elstar 1 kg'));
+  assert.ok(c('apfel').includes('Apfelsaft 1 l'), 'Umlaut und Einzahl werden gefunden');
+  assert.ok(c('lachs').includes('Lachsfilet 500 g'));
+  assert.ok(!c('lachs').includes('Spülmittel'));
+  assert.ok(c('gurke').includes('Bananen'), 'gleiche Abteilung als Kandidat');
+  assert.ok(!c('gurke').includes('Gouda in Scheiben'));
+  assert.ok(c('speck für feldsalat').length === 0 || !c('speck für feldsalat').includes('Äpfel Elstar 1 kg'));
+  assert.equal(c('äpfel', 1).length, 1);
+  assert.deepEqual(L.offerCandidates('xyzq', names), []);
+});
 console.log('Plan-Logik-Tests bestanden');

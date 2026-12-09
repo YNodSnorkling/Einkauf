@@ -337,7 +337,24 @@ const Logic = (() => {
   }
   const shortDate = s => { const d = fromIso(s); return `${d.getDate()}.${d.getMonth() + 1}.`; };
 
-  return { sumAmounts, iso, fromIso, addDays, mondayOf, DAYS, DAYS_LONG, weekday, isoWeek, shortDate, parseIngredient, parseIngredients, parseSteps, fmtAmount, listText, CATEGORIES, parseLine, categorize, defaultMarkets, sortForMarket, parseKeepPaste, suggest, uid };
+  // Angebote, die zu einem Listeneintrag passen könnten (Vorauswahl für den Abgleich mit Gemini):
+  // zuerst Wort-Treffer („schinken“ in „Kochschinken“), dann gleiche Kategorie – höchstens max Stück
+  const normWord = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss');
+  const stemWord = w => (w.length > 4 ? w.replace(/(en|er|n|e|s)$/, '') : w);
+  function offerCandidates(key, names, max = 20) {
+    const head = key.split(/\s+(?:für|fürs|zum|zur|zu|mit|ohne|als|aus|vom|von)\s+/)[0];
+    const words = normWord(head).split(/[^a-z]+/).filter(w => w.length >= 3).map(stemWord);
+    const cat = categorize(key);
+    const byWord = [], byCat = [];
+    names.forEach((n, i) => {
+      const t = normWord(n);
+      if (words.length && words.some(w => t.includes(w))) byWord.push(i);
+      else if (cat !== 'sonstiges' && categorize(n.toLowerCase()) === cat) byCat.push(i);
+    });
+    return byWord.slice(0, max).concat(byCat.slice(0, Math.max(0, max - byWord.length)));
+  }
+
+  return { offerCandidates, sumAmounts, iso, fromIso, addDays, mondayOf, DAYS, DAYS_LONG, weekday, isoWeek, shortDate, parseIngredient, parseIngredients, parseSteps, fmtAmount, listText, CATEGORIES, parseLine, categorize, defaultMarkets, sortForMarket, parseKeepPaste, suggest, uid };
 })();
 
 if (typeof module !== 'undefined') module.exports = Logic;
