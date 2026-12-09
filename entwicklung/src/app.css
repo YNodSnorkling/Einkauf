@@ -387,7 +387,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .okbox { background: rgba(255, 201, 100, .1); border-radius: 10px; padding: 10px 12px; }
 
 /* Logos der Märkte und Angebote der Woche */
-.mlogo { height: 18px; width: auto; max-width: 64px; object-fit: contain; vertical-align: middle; background: #fff; border-radius: 4px; padding: 2px 3px; box-sizing: content-box; margin-right: 8px; flex: none; }
+.mlogo { height: 18px; width: auto; max-width: 64px; object-fit: contain; vertical-align: middle; margin-right: 8px; flex: none; }
 .hitlogo { display: inline-block; background: #e30613; color: #fff; font: 700 11px/18px system-ui, sans-serif; padding: 0 5px; }
 .chip .mlogo { height: 14px; margin-right: 2px; }
 .offbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -410,7 +410,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offdetail li b { color: var(--text); font-weight: 500; }
 .olab { display: flex; gap: 6px; padding: 0 8px 8px 12px; font-size: 11px; color: var(--accent); flex-wrap: wrap; }
 .oitem { display: inline-flex; align-items: center; gap: 3px; }
-.oitem .mlogo { height: 11px; margin-right: 0; padding: 1px 2px; }
+.oitem .mlogo { height: 12px; margin-right: 0; }
 .oitem.sim { opacity: .65; }
 .row.done .olab { display: none; }
 .mname { font-size: 12px; font-weight: 600; margin-right: 2px; }
