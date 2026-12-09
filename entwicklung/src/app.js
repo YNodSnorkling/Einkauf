@@ -167,7 +167,12 @@
     const page1 = app.querySelector('.page'); if (page1 && page0 && render.pageKey === pageKey) page1.scrollTop = pageTop;
     render.pageKey = pageKey;
     restoreFocus(fx);
+    syncTyping();
   }
+  // „Tippen“-Zustand (Reiter-Leiste aus) immer am tatsächlich fokussierten Feld ausrichten: Auf dem iPhone meldet
+  // Safari nicht, wenn ein fokussiertes Feld beim Neuzeichnen verschwindet – sonst bliebe die Leiste weg.
+  function isFieldEl(el) { return !!el && el.isConnected !== false && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(el.type))); }
+  function syncTyping() { document.body.classList.toggle('typing', isFieldEl(document.activeElement)); }
   function fitHeight(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
   window.addEventListener('resize', () => app.querySelectorAll('textarea.txt').forEach(fitHeight));
   function captureFocus() {
@@ -2934,7 +2939,7 @@ Regeln:
   startSync();
 
   // Beim Tippen (Tastatur offen) die Reiter-Leiste ausblenden, damit mehr von der Liste sichtbar bleibt
-  const isField = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(el.type)));
+  const isField = isFieldEl;
   document.addEventListener('focusin', e => { if (isField(e.target)) document.body.classList.add('typing'); });
   // iPhone-Tastatur: Fenster (Sheets) an den sichtbaren Bereich über der Tastatur anpassen
   function fitViewport() {
@@ -2944,6 +2949,7 @@ Regeln:
     st.setProperty('--vvt', Math.round(vv.offsetTop) + 'px');
     const kb = window.innerHeight - vv.height > 120;
     document.documentElement.classList.toggle('kb', kb);
+    if (!kb) setTimeout(syncTyping, 60);
     if (kb) {
       const a = document.activeElement;
       if (a && isField(a) && a.closest('.sheet')) a.scrollIntoView({ block: 'nearest' });
@@ -2954,7 +2960,9 @@ Regeln:
     visualViewport.addEventListener('scroll', fitViewport);
     fitViewport();
   }
-  document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 60));
+  document.addEventListener('focusout', () => setTimeout(syncTyping, 60));
+  // Sicherheitsnetz: jede Berührung prüft, ob wirklich noch ein Feld aktiv ist
+  document.addEventListener('touchstart', () => setTimeout(syncTyping, 0), { passive: true, capture: true });
   render(null);
   // für Tests und Fehlersuche
   window.__app = { get state() { return state; }, get ui() { return ui; }, sync, aiRun, aiErrorText, aiLogRead, AI_TASKS, packPhotos };

@@ -66,6 +66,22 @@ with sync_playwright() as p:
     check('Ingwer' not in vals(page, 'now'), 'Aufgebraucht ohne Liste')
     page.click('.toast button')
     check('Ingwer' in vals(page, 'now'), 'Rückgängig')
+    # iPhone: Tippen auf einen Knopf nimmt dem Eingabefeld nicht den Fokus, und wenn das fokussierte Feld
+    # verschwindet, meldet Safari kein „focusout“. Danach muss die Reiter-Leiste trotzdem wieder da sein.
+    page.evaluate("""() => {
+      window.__iosFocus = true;
+      document.addEventListener('mousedown', e => { if (window.__iosFocus && e.target.closest('button')) e.preventDefault(); }, true);
+      window.addEventListener('focusout', e => { if (window.__iosFocus && e.target.closest && e.target.closest('.vrow')) e.stopImmediatePropagation(); }, true);
+    }""")
+    for sec, btn in [('always', 'data-vdel'), ('now', 'data-vtolist'), ('now', 'data-vdel')]:
+        row = page.locator(f'[data-vsec="{sec}"] .vrow').first
+        row.locator('.vtxt').click(); page.wait_for_timeout(100)
+        check(page.locator('.nav').is_hidden(), f'Beim Tippen Reiter-Leiste ausgeblendet ({btn})')
+        row.locator(f'[{btn}]').click(); page.wait_for_timeout(200)
+        check(page.locator('.nav').is_visible(), f'Reiter-Leiste wieder da, nachdem das Feld verschwunden ist ({sec}, {btn})')
+        page.locator('.toast button').click() if page.locator('.toast button').count() else None
+    page.click('[data-tab="liste"]'); check(page.locator('#open').count() > 0, 'Wechsel zur Liste klappt danach')
+    page.click('[data-tab="vorrat"]'); page.evaluate('window.__iosFocus = false')
     page.reload(); page.click('[data-tab="vorrat"]') if page.locator('[data-vsec]').count() == 0 else None
     check('Ingwer' in vals(page, 'now'), 'Vorrat bleibt nach Neuladen')
     b.close()
