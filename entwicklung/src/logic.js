@@ -165,7 +165,7 @@ const Logic = (() => {
 
   function defaultMarkets() {
     const order = ['obst', 'brot', 'kuehl', 'kaese', 'fleisch', 'fisch', 'nudeln', 'konserven', 'backen', 'gewuerze', 'fruehstueck', 'aufstrich', 'kaffee', 'suess', 'snacks', 'getraenke', 'drogerie', 'tk', 'sonstiges'];
-    return ['Aldi', 'Lidl', 'Rewe', 'Hit', 'Wasgau', 'Globus'].map(name => ({
+    return ['ALDI', 'LIDL', 'REWE', 'HIT', 'Wasgau', 'Globus'].map(name => ({
       id: name.toLowerCase(), name, order: order.slice(), hidden: [],
     }));
   }

@@ -146,7 +146,7 @@ with sync_playwright() as p:
     t7 = open_texts(page)
     grp0 = page.locator('.grp').first.inner_text().upper()
     check(grp0.startswith('OBST') and t7.index('Zewa') <= 3, f'Zewa in Obst & Gemüse gezogen ({t7[:5]})')
-    check('Nur bei Aldi' in page.inner_text('.toast'), 'Hinweis bietet „Nur bei Aldi“')
+    check('Nur bei ALDI' in page.inner_text('.toast'), 'Hinweis bietet „Nur bei ALDI“')
     page.click('.toast button')
     st = page.evaluate('window.__app.state')
     check(st['marketOverrides']['aldi'].get('zewa') == 'obst' and 'zewa' not in st['overrides'], 'Zewa-Ausnahme nur bei Aldi gespeichert')

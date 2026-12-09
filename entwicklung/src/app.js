@@ -97,6 +97,12 @@
     }
     state.v = 4;
   }
+  // Schreibweise der Märkte wie bei den Märkten selbst (ALDI, LIDL, REWE, HIT); nur unveränderte alte Namen
+  const marketNames = { aldi: ['Aldi', 'ALDI'], lidl: ['Lidl', 'LIDL'], rewe: ['Rewe', 'REWE'], hit: ['Hit', 'HIT'], wasgau: ['WASGAU', 'Wasgau'], globus: ['GLOBUS', 'Globus'] };
+  for (const m of state.markets || []) {
+    const n = marketNames[m.id];
+    if (n && m.name === n[0]) m.name = n[1];
+  }
   }
   migrateA();
   // Zuordnung für den gerade sortierten Markt: Ausnahmen dieses Markts schlagen die allgemeinen

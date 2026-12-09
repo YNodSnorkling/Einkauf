@@ -66,7 +66,7 @@ try:
         # Neues Rezept mit Foto
         A.click('[data-tab="rezepte"]'); A.click('[data-act="radd"]'); A.click('[data-act="rnew"]')
         A.fill('#d_title', 'Testsuppe'); A.fill('#d_ingredients', '1 Kürbis')
-        A.set_input_files('#d_photo', '/mnt/user-data/uploads/e97eb059-image.jpg'); A.wait_for_selector('.form img.hero'); A.click('[data-act="rsave"]'); A.click('[aria-label="Zurück"]')
+        A.set_input_files('#d_photo', str(__import__('pathlib').Path(__file__).resolve().parent.parent / 'img' / 'risotto.jpg')); A.wait_for_selector('.form img.hero'); A.click('[data-act="rsave"]'); A.click('[aria-label="Zurück"]')
         B.click('[data-tab="rezepte"]')
         check(wait_for(B, lambda: B.locator('.tile:has-text("Testsuppe") img').count() == 1, 6000), 'Rezept mit Foto bei B')
         size = A.evaluate('Math.max(...[...window.__fakeStore.entries()].map(([k,v]) => JSON.stringify(v).length))')

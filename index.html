@@ -407,7 +407,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '09.12. 16:59';</script>
+<script>window.__build = '09.12. 17:20';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -712,7 +712,7 @@ const Logic = (() => {
 
   function defaultMarkets() {
     const order = ['obst', 'brot', 'kuehl', 'kaese', 'fleisch', 'fisch', 'nudeln', 'konserven', 'backen', 'gewuerze', 'fruehstueck', 'aufstrich', 'kaffee', 'suess', 'snacks', 'getraenke', 'drogerie', 'tk', 'sonstiges'];
-    return ['Aldi', 'Lidl', 'Rewe', 'Hit', 'Wasgau', 'Globus'].map(name => ({
+    return ['ALDI', 'LIDL', 'REWE', 'HIT', 'Wasgau', 'Globus'].map(name => ({
       id: name.toLowerCase(), name, order: order.slice(), hidden: [],
     }));
   }
@@ -987,6 +987,12 @@ if (typeof module !== 'undefined') module.exports = Logic;
       state.markets.forEach(m => { const j = m.order.indexOf('suess'); m.order.splice(j < 0 ? m.order.length - 1 : j, 0, nc.id); });
     }
     state.v = 4;
+  }
+  // Schreibweise der Märkte wie bei den Märkten selbst (ALDI, LIDL, REWE, HIT); nur unveränderte alte Namen
+  const marketNames = { aldi: ['Aldi', 'ALDI'], lidl: ['Lidl', 'LIDL'], rewe: ['Rewe', 'REWE'], hit: ['Hit', 'HIT'], wasgau: ['WASGAU', 'Wasgau'], globus: ['GLOBUS', 'Globus'] };
+  for (const m of state.markets || []) {
+    const n = marketNames[m.id];
+    if (n && m.name === n[0]) m.name = n[1];
   }
   }
   migrateA();
