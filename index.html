@@ -421,7 +421,8 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offdetail ul { margin: 4px 0 0; padding-left: 18px; }
 .offdetail li { margin: 2px 0; color: var(--muted); }
 .offdetail li b { color: var(--text); font-weight: 500; }
-.olab { display: flex; gap: 6px; padding: 0 8px 8px 12px; font-size: 11px; color: var(--accent); flex-wrap: wrap; }
+.olab { display: flex; align-items: center; gap: 8px; margin: -6px 0 4px 4px; padding: 4px 8px 5px; min-height: 26px; font: inherit; font-size: 11px; color: var(--accent); flex-wrap: wrap; background: none; border: 0; border-radius: 8px; align-self: flex-start; text-align: left; }
+.olab:active { background: rgba(255, 255, 255, .08); }
 .oitem { display: inline-flex; align-items: center; gap: 3px; }
 .oitem .mlogo { height: 12px; margin-right: 0; }
 .oitem.sim { opacity: .65; }
@@ -442,6 +443,13 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offrow .offbtn { margin-left: auto; }
 .offdetail .offerr { margin: 6px 0; }
 .offdetail .offbusy { margin: 8px 0; }
+.offsheet .offlist { list-style: none; margin: 0; padding: 0 22px 12px; }
+.offsheet .offlist li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.offsheet .offlist li .mlogo { height: 22px; max-width: 72px; margin: 2px 0 0; }
+.offsheet .offlist b { display: block; font-weight: 500; }
+.offsheet .offprice { display: block; color: var(--accent); font-size: 17px; font-weight: 600; margin-top: 2px; }
+.offsheet .offlist small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.offsheet .btn.wide { margin: 4px 22px 12px; width: calc(100% - 44px); }
 </style>
 </head>
 <body>
@@ -450,7 +458,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '09.12. 20:59';</script>
+<script>window.__build = '09.12. 21:06';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -1213,6 +1221,15 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
 
   function renderSheet() {
+    if (ui.sheet.type === 'offer') {
+      const mt = curMatch(), o = curOffers(), list = (mt && mt.rows[ui.sheet.key]) || [];
+      let h = `<div class="scrim" data-act="closeSheet"><div class="sheet offsheet" data-stop><h3>Angebote für „${esc(ui.sheet.key)}“</h3><ul class="offlist">`;
+      for (const x of list) {
+        const mk = o && o.markets[x.m];
+        h += `<li>${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}<div><b>${esc(x.n)}</b>${x.p ? `<span class="offprice">${esc(x.p)}</span>` : ''}<small>${esc((market(x.m) || {}).name || x.m)}${mk && mk.gueltig ? ' · ' + esc(mk.gueltig) : ''}${x.g === 'a' ? ' · nur ähnlich' : ''}</small></div></li>`;
+      }
+      return h + '</ul><button class="btn wide" data-act="closeSheet">Schließen</button></div></div>';
+    }
     if (ui.sheet.type === 'toList') return renderToListSheet();
     if (ui.sheet.type === 'vsug') return renderVorratSheet();
     if (['pick', 'plan', 'entry', 'move', 'when'].includes(ui.sheet.type)) return renderPlanSheets();
@@ -1416,7 +1433,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   // ---------- Ereignisse ----------
   app.addEventListener('mousedown', e => {
     // Fokus nicht verlieren, wenn auf ×, Kategorie oder Vorschlag getippt wird
-    if (e.target.closest('.del, .catbtn, .sugg button, .cb, .vbtn, button.add, button[data-act], [data-tab]')) e.preventDefault();
+    if (e.target.closest('.del, .catbtn, .olab, .sugg button, .cb, .vbtn, button.add, button[data-act], [data-tab]')) e.preventDefault();
   });
 
   app.addEventListener('click', e => {
@@ -1482,6 +1499,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (t.closest('.cb')) { if (!r.done && L.parseLine(r.text).kind !== 'item') return; toggleDone(r); return; }
       if (t.closest('.del')) { deleteRow(r); return; }
       if (t.closest('.catbtn')) { commitRow(r); ui.sheet = { type: 'cat', id: r.id }; render(null); return; }
+      if (t.closest('.olab')) { commitRow(r); ui.sheet = { type: 'offer', key: t.closest('.olab').dataset.offkey }; render(null); return; }
       return;
     }
     const act = t.closest('[data-act]');
@@ -2415,7 +2433,7 @@ Regeln:
   function offerTag(key) {
     const mt = curMatch(); const list = mt && mt.rows[key]; if (!list || !list.length) return '';
     const byM = []; for (const x of list) if (!byM.some(y => y.m === x.m)) byM.push(x);
-    return `<span class="olab">${byM.slice(0, 3).map(x => `<span class="oitem ${x.g === 'a' ? 'sim' : ''}">${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}${x.p ? esc(x.p) : ''}</span>`).join('')}</span>`;
+    return `<button class="olab" data-offkey="${esc(key)}" aria-label="Angebote für ${esc(key)}">${byM.slice(0, 3).map(x => `<span class="oitem ${x.g === 'a' ? 'sim' : ''}">${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}${x.p ? esc(x.p) : ''}</span>`).join('')}</button>`;
   }
   const offersShown = () => !state.offersOff && aiReady();
   // kleines „Angebote“ in der Kopfzeile: noch nicht geprüft / läuft / bester Markt / Fehler

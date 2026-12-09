@@ -279,6 +279,15 @@
   }
 
   function renderSheet() {
+    if (ui.sheet.type === 'offer') {
+      const mt = curMatch(), o = curOffers(), list = (mt && mt.rows[ui.sheet.key]) || [];
+      let h = `<div class="scrim" data-act="closeSheet"><div class="sheet offsheet" data-stop><h3>Angebote für „${esc(ui.sheet.key)}“</h3><ul class="offlist">`;
+      for (const x of list) {
+        const mk = o && o.markets[x.m];
+        h += `<li>${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}<div><b>${esc(x.n)}</b>${x.p ? `<span class="offprice">${esc(x.p)}</span>` : ''}<small>${esc((market(x.m) || {}).name || x.m)}${mk && mk.gueltig ? ' · ' + esc(mk.gueltig) : ''}${x.g === 'a' ? ' · nur ähnlich' : ''}</small></div></li>`;
+      }
+      return h + '</ul><button class="btn wide" data-act="closeSheet">Schließen</button></div></div>';
+    }
     if (ui.sheet.type === 'toList') return renderToListSheet();
     if (ui.sheet.type === 'vsug') return renderVorratSheet();
     if (['pick', 'plan', 'entry', 'move', 'when'].includes(ui.sheet.type)) return renderPlanSheets();
@@ -482,7 +491,7 @@
   // ---------- Ereignisse ----------
   app.addEventListener('mousedown', e => {
     // Fokus nicht verlieren, wenn auf ×, Kategorie oder Vorschlag getippt wird
-    if (e.target.closest('.del, .catbtn, .sugg button, .cb, .vbtn, button.add, button[data-act], [data-tab]')) e.preventDefault();
+    if (e.target.closest('.del, .catbtn, .olab, .sugg button, .cb, .vbtn, button.add, button[data-act], [data-tab]')) e.preventDefault();
   });
 
   app.addEventListener('click', e => {
@@ -548,6 +557,7 @@
       if (t.closest('.cb')) { if (!r.done && L.parseLine(r.text).kind !== 'item') return; toggleDone(r); return; }
       if (t.closest('.del')) { deleteRow(r); return; }
       if (t.closest('.catbtn')) { commitRow(r); ui.sheet = { type: 'cat', id: r.id }; render(null); return; }
+      if (t.closest('.olab')) { commitRow(r); ui.sheet = { type: 'offer', key: t.closest('.olab').dataset.offkey }; render(null); return; }
       return;
     }
     const act = t.closest('[data-act]');
@@ -1481,7 +1491,7 @@ Regeln:
   function offerTag(key) {
     const mt = curMatch(); const list = mt && mt.rows[key]; if (!list || !list.length) return '';
     const byM = []; for (const x of list) if (!byM.some(y => y.m === x.m)) byM.push(x);
-    return `<span class="olab">${byM.slice(0, 3).map(x => `<span class="oitem ${x.g === 'a' ? 'sim' : ''}">${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}${x.p ? esc(x.p) : ''}</span>`).join('')}</span>`;
+    return `<button class="olab" data-offkey="${esc(key)}" aria-label="Angebote für ${esc(key)}">${byM.slice(0, 3).map(x => `<span class="oitem ${x.g === 'a' ? 'sim' : ''}">${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}${x.p ? esc(x.p) : ''}</span>`).join('')}</button>`;
   }
   const offersShown = () => !state.offersOff && aiReady();
   // kleines „Angebote“ in der Kopfzeile: noch nicht geprüft / läuft / bester Markt / Fehler

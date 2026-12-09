@@ -407,7 +407,8 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offdetail ul { margin: 4px 0 0; padding-left: 18px; }
 .offdetail li { margin: 2px 0; color: var(--muted); }
 .offdetail li b { color: var(--text); font-weight: 500; }
-.olab { display: flex; gap: 6px; padding: 0 8px 8px 12px; font-size: 11px; color: var(--accent); flex-wrap: wrap; }
+.olab { display: flex; align-items: center; gap: 8px; margin: -6px 0 4px 4px; padding: 4px 8px 5px; min-height: 26px; font: inherit; font-size: 11px; color: var(--accent); flex-wrap: wrap; background: none; border: 0; border-radius: 8px; align-self: flex-start; text-align: left; }
+.olab:active { background: rgba(255, 255, 255, .08); }
 .oitem { display: inline-flex; align-items: center; gap: 3px; }
 .oitem .mlogo { height: 12px; margin-right: 0; }
 .oitem.sim { opacity: .65; }
@@ -428,3 +429,10 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offrow .offbtn { margin-left: auto; }
 .offdetail .offerr { margin: 6px 0; }
 .offdetail .offbusy { margin: 8px 0; }
+.offsheet .offlist { list-style: none; margin: 0; padding: 0 22px 12px; }
+.offsheet .offlist li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.offsheet .offlist li .mlogo { height: 22px; max-width: 72px; margin: 2px 0 0; }
+.offsheet .offlist b { display: block; font-weight: 500; }
+.offsheet .offprice { display: block; color: var(--accent); font-size: 17px; font-weight: 600; margin-top: 2px; }
+.offsheet .offlist small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.offsheet .btn.wide { margin: 4px 22px 12px; width: calc(100% - 44px); }
