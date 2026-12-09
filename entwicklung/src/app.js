@@ -1159,6 +1159,8 @@ Regeln:
   function aiKind(e) {
     const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || '');
     if (e && 'raw' in e) return 'unreadable';
+    // App Check nur kurz nicht erreichbar oder nach einem Fehler gedrosselt: kein endgültiger Fehler
+    if (/appCheck\/(fetch-network-error|throttled)/i.test(m)) return 'transient';
     if (/app.?check|attestation|recaptcha|SERVICE_DISABLED|API_DISABLED|has not been used|not been enabled|API_KEY|api key|referer|PERMISSION_DENIED|\b403\b|\b401\b/i.test(m)) return 'fatal';
     if (/\b400\b|INVALID_ARGUMENT|invalid argument|thinking|responseSchema|response_schema|schema/i.test(m)) return 'param';
     if (/\b404\b|not.?found|not supported|unsupported/i.test(m)) return 'model';
@@ -1226,6 +1228,8 @@ Regeln:
   }
   function aiErrorText(e) {
     const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || '');
+    if (/appCheck\/throttled/i.test(m)) return 'Die Sicherheitsprüfung (App Check) ist nach einem Fehler kurz gesperrt – in ein paar Minuten nochmal versuchen.';
+    if (/appCheck\/fetch-network-error/i.test(m)) return 'Die Sicherheitsprüfung (App Check) war nicht erreichbar – Verbindung prüfen und nochmal versuchen.';
     if (/app.?check|attestation|recaptcha/i.test(m)) return 'App Check blockiert die Anfrage.';
     if (/SERVICE_DISABLED|API_DISABLED|has not been used|is disabled|not been enabled|api.?not.?enabled/i.test(m)) return 'Eine nötige Google-Schnittstelle ist noch nicht eingeschaltet.';
     if (/API_KEY|api key|referer/i.test(m)) return 'Der Firebase-Schlüssel darf Gemini nicht nutzen.';
@@ -1385,6 +1389,7 @@ Regeln:
   async function fetchMarketOffers(id) {
     const items = [], seen = new Set(); let gueltig = '', lastErr = '';
     for (const urls of OFFER_SOURCES[id]()) {
+      if (items.length || lastErr) await sleep(1500); // nicht zu viele Anfragen auf einmal
       try {
         const r = await aiRun('offers', { prompt: OFFER_PROMPT(urls), json: true });
         if (r && r.gueltig && !gueltig) gueltig = String(r.gueltig);
@@ -1401,7 +1406,7 @@ Regeln:
   async function offerCheck() {
     if (!aiReady()) { showToast('KI gibt es nur in der eigenen Website-Version'); return; }
     if (ui.offBusy) return;
-    ui.offErr = '';
+    ui.offErr = ''; ui.offDetail = '';
     try {
       // 1. Angebote dieser Woche (einmal pro Woche für den ganzen Haushalt)
       // mit einer eigenen Kopie arbeiten, damit gleichzeitige Änderungen von anderen Geräten nichts überschreiben
@@ -1449,6 +1454,7 @@ Regeln:
     } catch (e) {
       console.warn('Angebote', e);
       ui.offErr = /Keine Angebote lesbar/.test(String(e && e.message)) ? 'Diese Woche konnte Gemini keine Angebote lesen.' : aiErrorText(e);
+      ui.offDetail = aiErrorDetail(e, true);
     } finally { ui.offBusy = ''; render(null); }
   }
   // Treffer je Markt: genau = 1, ähnlich = ½ (je Eintrag zählt der beste Treffer eines Markts)
@@ -1471,7 +1477,7 @@ Regeln:
   function offerBar() {
     if (!aiReady() || !offerItems().length) return '';
     if (ui.offBusy) return `<div class="offbar"><span class="offbusy">${esc(ui.offBusy)}</span></div>`;
-    const err = ui.offErr ? `<span class="offerr">${esc(ui.offErr)}</span>` : '';
+    const err = ui.offErr ? `<span class="offerr">${esc(ui.offErr)}${ui.offDetail ? `<small>${esc(ui.offDetail)}</small>` : ''}</span>` : '';
     const sc = offerScores();
     if (!sc) return `<div class="offbar">${err}<button class="offbtn" data-act="offcheck">Angebote prüfen</button></div>`;
     const stale = curMatch().sig !== offerSig();

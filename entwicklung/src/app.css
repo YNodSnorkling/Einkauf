@@ -416,3 +416,4 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .mname { font-size: 12px; font-weight: 600; margin-right: 2px; }
 .oitem .mname { font-size: 10px; }
 .opt .mlogo { width: 44px; max-width: none; text-align: center; }
+.offerr small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; word-break: break-word; }
