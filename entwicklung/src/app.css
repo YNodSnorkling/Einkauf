@@ -388,7 +388,6 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 
 /* Logos der Märkte und Angebote der Woche */
 .mlogo { height: 18px; width: auto; max-width: 64px; object-fit: contain; vertical-align: middle; margin-right: 8px; flex: none; }
-.hitlogo { display: inline-block; background: #e30613; color: #fff; font: 700 11px/18px system-ui, sans-serif; padding: 0 5px; }
 .chip .mlogo { height: 14px; margin-right: 2px; }
 .offbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .offsum { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); padding: 0; font: inherit; text-align: left; overflow-x: auto; }
