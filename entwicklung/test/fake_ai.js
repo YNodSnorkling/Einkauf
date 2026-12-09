@@ -25,6 +25,12 @@ window.__aiSim = async req => {
 window.__aiAnswer = req => {
   const p = req.prompt;
   if (/Antworte nur mit: OK/.test(p)) return 'OK';
+  if (/„Zum Prospekt“/.test(p)) return { url: 'https://wasgau-dlog.1kcloud.com/abc123/' };
+  if (/Angebote, die du dort findest/.test(p)) {
+    window.__offerPrompts = (window.__offerPrompts || []).concat([p]);
+    if (/rewe\.de/.test(p)) return { fehler: 'Seite nicht erreichbar' };
+    return { gueltig: '7.12.–12.12.', angebote: [{ name: 'Lachsfilet 500 g', preis: '7,49 €' }, { name: 'Äpfel 1 kg', preis: '1,59 €' }] };
+  }
   if (/Supermarkt-Kategorien/.test(p)) {
     window.__catPrompt = p;
     const items = p.split('Einträge:\n')[1].split('\n\n')[0].split('\n').filter(Boolean);

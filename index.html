@@ -407,7 +407,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '09.12. 17:20';</script>
+<script>window.__build = '09.12. 17:33';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -1247,6 +1247,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
       h += `<p class="dimt">App-Version ${esc(window.__build || '–')}</p>`;
       if (sync.fb && sync.fb.ai) h += `<p>KI (Gemini): ${esc(ui.aiTest || 'noch nicht getestet')}</p><button class="btn ghost" data-act="aitest">KI testen</button>`;
+      if (sync.fb && sync.fb.ai) h += `<p style="margin-top:12px">Angebote (Probe): ${ui.offerTest ? '' : 'noch nicht getestet'}</p>${ui.offerTest ? `<ul class="ailog offertest">${ui.offerTest.map(x => `<li class="${x.ok ? 'ok' : 'bad'}"><b>${esc(x.market)}</b> · ${esc(x.text)}</li>`).join('')}</ul>` : ''}<button class="btn ghost" data-act="offertest">Angebote testen</button>`;
       if (sync.fb && sync.fb.ai) {
         const log = aiLogRead().slice(0, 10);
         if (log.length) h += `<p class="dimt" style="margin-top:12px">Letzte KI-Anfragen:</p><ul class="ailog">${log.map(x => { const d = new Date(x.at); return `<li class="${x.ok ? 'ok' : 'bad'}">${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${esc(x.task)} · ${esc(String(x.model).replace('gemini-', ''))} · ${(x.ms / 1000).toFixed(1).replace('.', ',')} s · ${x.ok ? 'OK' : esc(x.err || 'Fehler')}</li>`; }).join('')}</ul>`;
@@ -1437,6 +1438,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (a === 'unsort') { e.stopPropagation(); state.sortMarket = null; save(); render(null); return; }
     if (a === 'sort') { activeId = null; ui.sheet = { type: 'sort' }; render(null); return; }
     if (a === 'aitest') { aiTest(); return; }
+    if (a === 'offertest') { offerTest(); return; }
     if (a === 'closeSheet') { ui.sheet = null; render(null); return; }
     if (a === 'settings') { activeId = null; ui.page = 'settings'; ui.editMarket = null; ui.confirmDel = false; render(null); return; }
     if (a === 'back') {
@@ -2036,6 +2038,7 @@ Regeln:
     ideas: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], thinking: 'LOW', timeout: 40000 },
     recipe: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000 },
     recipeUrl: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
+    offers: { models: ['gemini-3.6-flash', 'gemini-3.5-flash-lite'], thinking: 'LOW', timeout: 60000, url: true },
     test: { models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'], thinking: null, timeout: 20000 },
   };
   // Fehlerarten: vorübergehend (nochmal mit anderem Modell), Einstellung (ohne Extras nochmal), endgültig (abbrechen)
@@ -2177,6 +2180,45 @@ Regeln:
       try { const r = await sync.fb.ai.call({ model: m, prompt: 'Antworte nur mit: OK', images: [], timeout: AI_TASKS.test.timeout }); out.push(`${m}: ${String(r).trim().slice(0, 20)} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
       catch (e) { out.push(`${m}: FEHLER nach ${((Date.now() - t0) / 1000).toFixed(1)} s – ${aiErrorDetail(e, true)}`); }
       ui.aiTest = out.join(' | '); render(null);
+    }
+  }
+  // Probe: Kann Gemini die Wochenangebote der Märkte lesen? (nur Anzeige, ändert nichts an der Liste)
+  const OFFER_PROMPT = urls => `Lies diese Seite(n) eines Supermarkts:\n${urls.join('\n')}\n\n` +
+    'Liste alle Lebensmittel- und Drogerie-Angebote, die du dort findest (keine Non-Food-Artikel wie Kleidung oder Werkzeug). ' +
+    'Antworte nur mit JSON: {"gueltig": "Zeitraum wie angegeben", "angebote": [{"name": "Produkt mit Menge", "preis": "z. B. 1,99 €"}]}. ' +
+    'Wenn du die Seite nicht lesen konntest oder keine Angebote darauf stehen, antworte {"fehler": "kurzer Grund"}. Erfinde nichts.';
+  function offerSources() {
+    const kw = String(L.isoWeek(L.iso(new Date()))).padStart(2, '0');
+    const globus = `https://www.globus.de/faltblatt_online/aktuelle_woche/nst/ressources/pdfs/Faltblatt_KW${kw}_Seite_`;
+    return [
+      { market: 'ALDI', urls: ['https://www.aldi-sued.de/produkte/wochenangebote/k/1588161426582123'] },
+      { market: 'REWE Wachenheim', urls: ['https://www.rewe.de/angebote/wachenheim/840027/rewe-weinstr-95/'] },
+      { market: 'Globus Neustadt', urls: [1, 2, 3, 4, 5].map(n => globus + n + '.pdf') },
+      { market: 'Wasgau Deidesheim', page: 'https://www.wasgau.de/maerkte/wasgau-frischemarkt-deidesheim/' },
+    ];
+  }
+  async function offerTest() {
+    if (!aiReady()) { showToast('KI gibt es nur in der eigenen Website-Version'); return; }
+    const out = ui.offerTest = [];
+    for (const src of offerSources()) {
+      const row = { market: src.market, ok: false, text: 'liest …' }; out.push(row); render(null);
+      const t0 = Date.now();
+      try {
+        let urls = src.urls;
+        if (src.page) {
+          // Wasgau: Der Prospekt-Link ändert sich jede Woche, also erst auf der Marktseite nachsehen
+          const r = await aiRun('offers', { prompt: `Lies diese Seite: ${src.page}\nWie lautet die vollständige Adresse (URL), auf die der Knopf „Zum Prospekt“ verweist? Antworte nur mit JSON: {"url": "…"} oder {"fehler": "kurzer Grund"}.`, json: true });
+          const base = r && typeof r.url === 'string' && r.url.match(/^https:\/\/[^\s"]+?\/?$/) ? r.url.replace(/\/?$/, '/') : '';
+          if (!base) throw new Error('Prospekt-Link nicht gefunden' + (r && r.fehler ? ': ' + r.fehler : ''));
+          urls = [2, 3, 4, 5, 6].map(n => `${base}epaper/pdf/page_${n}.pdf`);
+        }
+        const r = await aiRun('offers', { prompt: OFFER_PROMPT(urls), json: true });
+        const list = r && Array.isArray(r.angebote) ? r.angebote.filter(x => x && x.name) : [];
+        const secs = ((Date.now() - t0) / 1000).toFixed(0);
+        if (!list.length) row.text = `nichts gelesen (${r && r.fehler ? r.fehler : 'keine Angebote'}) – ${secs} s`;
+        else { row.ok = true; row.text = `${list.length} Angebote${r.gueltig ? ', ' + r.gueltig : ''} – z. B. ${list.slice(0, 4).map(x => x.name + (x.preis ? ' ' + x.preis : '')).join('; ')} – ${secs} s`; }
+      } catch (e) { row.text = 'Fehler: ' + (aiKind(e) === 'fatal' ? aiErrorText(e) : aiErrorDetail(e, true)); }
+      render(null);
     }
   }
   // Ausschnitt [ymin, xmin, ymax, xmax] (0–1000) aus einem Foto schneiden
