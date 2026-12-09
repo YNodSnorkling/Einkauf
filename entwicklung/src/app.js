@@ -200,7 +200,7 @@
     const cb = `<button class="cb" ${p.kind === 'sep' && !r.done && !isActive ? 'disabled' : ''} aria-label="Abhaken"><span class="box">${r.done ? ICON.check : ''}</span></button>`;
     const cat = state.sortMarket && !r.done && p.kind === 'item' ? `<button class="catbtn">${esc(catName(L.categorize(p.key, ovr(state.sortMarket))))}</button>` : '';
     const lab = rowLabel(r);
-    const olab = !r.done && !isActive && p.kind === 'item' ? offerTag(p.key) : '';
+    const olab = !r.done && !isActive && p.kind === 'item' && offersShown() ? offerTag(p.key) : '';
     return `<li class="${cls}" data-id="${r.id}">${handle}${cb}<div class="tcol ${lab || olab ? 'haslab' : ''}"><textarea class="txt" rows="1" value="${esc(shown)}" enterkeyhint="next" autocomplete="off" autocapitalize="sentences" spellcheck="false">${esc(shown)}</textarea>${lab ? `<span class="plab">${esc(lab)}</span>` : ''}${olab}</div>${cat}<button class="del" aria-label="Löschen">${ICON.x}</button></li>`
       + (isActive ? suggHtml(r) : '');
   }
@@ -219,8 +219,9 @@
     const sm = state.sortMarket && market(state.sortMarket);
     let h = `<header class="top wrap"><h1>Einkauf</h1>`;
     if (sm) h += `<span class="chip" data-act="sort">${mLogo(sm.id)}${esc(sm.name)}<button class="x" data-act="unsort" aria-label="Sortierung aufheben">${ICON.xs}</button></span>`;
+    h += offerHead();
     h += `<button class="icon-btn" data-act="sort" aria-label="Sortieren">${ICON.sort}</button><button class="icon-btn" data-act="settings" aria-label="Einstellungen">${ICON.gear}</button></header><main class="wrap">`;
-    h += offerBar();
+    h += offerPanel();
 
     if (sm) {
       const res = L.sortForMarket(openRows(), sm, state.categories, ovr(sm.id));
@@ -349,6 +350,7 @@
     h += '<div class="sec"><h2>Plan</h2><p>Welche Mahlzeiten plant ihr? Weitere lassen sich im Plan pro Tag mit „+ Mittag“ / „+ Abend“ ergänzen.</p>';
     for (const [k, lab] of [['wd', 'Werktags'], ['we', 'Wochenende']]) h += `<div class="mrow"><span class="name" style="padding-left:20px">${lab}</span>${['mittag', 'abend'].map(sl => `<button class="fchip ${state.slots[k].includes(sl) ? 'on' : ''}" data-slotset="${k}|${sl}" style="margin-right:8px">${SLOT_NAME[sl]}</button>`).join('')}</div>`;
     h += `<div class="mrow"><span class="name" style="padding-left:20px">Standard-Portionen</span><input id="defport" class="field num" type="number" inputmode="numeric" min="1" value="${state.defaultPortions}" style="margin-right:20px"></div></div>`;
+    h += `<div class="sec"><h2>Angebote der Woche</h2><p>Gleicht die Liste mit den Wochenangeboten von ALDI, REWE und Globus ab (oben in der Liste „Angebote“).</p><div class="mrow"><span class="name" style="padding-left:20px">Angebote anzeigen</span><button class="fchip ${state.offersOff ? '' : 'on'}" data-act="offonoff" style="margin-right:20px">${state.offersOff ? 'Aus' : 'An'}</button></div></div>`;
     const gone = state.recipes.filter(r => r.deletedAt);
     if (gone.length) h += '<div class="sec"><h2>Gelöschte Rezepte</h2><p>Werden nach 30 Tagen endgültig entfernt.</p>' + gone.map(r => `<div class="mrow"><span class="name" style="padding-left:20px">${esc(r.title)}</span><button class="btn ghost slim" data-act="rrestore" data-id="${r.id}">Wiederherstellen</button></div>`).join('') + '</div>';
     h += renderHouseholdSettings();
@@ -552,6 +554,8 @@
     if (a === 'offertest') { offerTest(); return; }
     if (a === 'offcheck') { offerCheck(); return; }
     if (a === 'offtoggle') { ui.offOpen = !ui.offOpen; render(null); return; }
+    if (a === 'offhead') { if (!curMatch() && !ui.offBusy && !ui.offErr) { ui.offOpen = true; offerCheck(); } else { ui.offOpen = !ui.offOpen; render(null); } return; }
+    if (a === 'offonoff') { state.offersOff = !state.offersOff; if (state.offersOff) ui.offOpen = false; save(); render(null); return; }
     if (a === 'closeSheet') { ui.sheet = null; render(null); return; }
     if (a === 'settings') { activeId = null; ui.page = 'settings'; ui.editMarket = null; ui.confirmDel = false; render(null); return; }
     if (a === 'back') {
@@ -1454,7 +1458,7 @@ Regeln:
     } catch (e) {
       console.warn('Angebote', e);
       ui.offErr = /Keine Angebote lesbar/.test(String(e && e.message)) ? 'Diese Woche konnte Gemini keine Angebote lesen.' : aiErrorText(e);
-      ui.offDetail = aiErrorDetail(e, true);
+      ui.offDetail = aiErrorDetail(e, true); ui.offOpen = true;
     } finally { ui.offBusy = ''; render(null); }
   }
   // Treffer je Markt: genau = 1, ähnlich = ½ (je Eintrag zählt der beste Treffer eines Markts)
@@ -1474,30 +1478,41 @@ Regeln:
     const byM = []; for (const x of list) if (!byM.some(y => y.m === x.m)) byM.push(x);
     return `<span class="olab">${byM.slice(0, 3).map(x => `<span class="oitem ${x.g === 'a' ? 'sim' : ''}">${mLogo(x.m) || `<span class="mname">${esc((market(x.m) || {}).name || x.m)}</span>`}${x.p ? esc(x.p) : ''}</span>`).join('')}</span>`;
   }
-  function offerBar() {
-    if (!aiReady() || !offerItems().length) return '';
-    if (ui.offBusy) return `<div class="offbar"><span class="offbusy">${esc(ui.offBusy)}</span></div>`;
-    const err = ui.offErr ? `<span class="offerr">${esc(ui.offErr)}${ui.offDetail ? `<small>${esc(ui.offDetail)}</small>` : ''}</span>` : '';
-    const sc = offerScores();
-    if (!sc) return `<div class="offbar">${err}<button class="offbtn" data-act="offcheck">Angebote prüfen</button></div>`;
-    const stale = curMatch().sig !== offerSig();
-    let h = `<div class="offbar"><button class="offsum" data-act="offtoggle" aria-label="Angebote anzeigen"><span class="offt">Angebote</span>`;
-    h += sc.length ? sc.map(([m, v], i) => `<span class="offm ${i === 0 ? 'best' : ''}">${mLogo(m) || `<span class="mname">${esc((market(m) || {}).name || m)}</span>`}<b>${fmtScore(v)}</b></span>`).join('') : '<span class="offnone">keine Treffer</span>';
-    h += `</button>${err}<button class="offbtn ${stale ? 'stale' : ''}" data-act="offcheck">${stale ? 'neu prüfen' : '↻'}</button></div>`;
-    if (ui.offOpen) {
-      const mt = curMatch(), o = curOffers();
-      h += '<div class="offdetail">';
-      for (const [m] of sc) {
-        h += `<div class="offmk"><div class="offmh">${mLogo(m)}${esc((market(m) || {}).name || m)}${o.markets[m] && o.markets[m].gueltig ? ` <small>${esc(o.markets[m].gueltig)}</small>` : ''}</div><ul>`;
-        for (const p of offerItems()) for (const x of (mt.rows[p.key] || []).filter(x => x.m === m)) h += `<li><b>${esc(p.label)}</b> → ${esc(x.n)}${x.p ? ' · ' + esc(x.p) : ''}${x.g === 'a' ? ' <small>(ähnlich)</small>' : ''}</li>`;
-        h += '</ul></div>';
-      }
-      const none = state.markets.filter(m => !OFFER_SOURCES[m.id]).map(m => m.name);
-      if (none.length) h += `<p class="dimt">Ohne Online-Angebote: ${esc(none.join(', '))}.</p>`;
-      h += '</div>';
+  const offersShown = () => !state.offersOff && aiReady();
+  // kleines „Angebote“ in der Kopfzeile: noch nicht geprüft / läuft / bester Markt / Fehler
+  function offerHead() {
+    if (!offersShown() || !offerItems().length) return '';
+    let inner = 'Angebote', cls = '';
+    if (ui.offBusy) { inner = 'Angebote …'; cls = 'busy'; }
+    else if (ui.offErr) cls = 'err';
+    else {
+      const sc = offerScores();
+      if (sc && sc.length) inner = `${mLogo(sc[0][0]) || `<span class="mname">${esc((market(sc[0][0]) || {}).name || sc[0][0])}</span>`}<b>${fmtScore(sc[0][1])}</b>`;
+      if (sc && curMatch().sig !== offerSig()) cls = 'stale';
     }
-    return h;
+    return `<button class="offhead ${cls} ${ui.offOpen ? 'open' : ''}" data-act="offhead" aria-label="Angebote">${inner}</button>`;
   }
+  // aufgeklappt unter der Kopfzeile: Treffer je Markt, Zuordnung, neu prüfen
+  function offerPanel() {
+    if (!offersShown() || !offerItems().length || !(ui.offOpen || ui.offBusy)) return '';
+    let h = '<div class="offdetail">';
+    if (ui.offBusy) return h + `<p class="offbusy">${esc(ui.offBusy)}</p></div>`;
+    if (ui.offErr) h += `<p class="offerr">${esc(ui.offErr)}${ui.offDetail ? `<small>${esc(ui.offDetail)}</small>` : ''}</p>`;
+    const sc = offerScores(), mt = curMatch(), o = curOffers();
+    const stale = mt && mt.sig !== offerSig();
+    h += '<div class="offrow">';
+    if (sc) h += sc.length ? sc.map(([m, v], i) => `<span class="offm ${i === 0 ? 'best' : ''}">${mLogo(m) || `<span class="mname">${esc((market(m) || {}).name || m)}</span>`}<b>${fmtScore(v)}</b></span>`).join('') : '<span class="offnone">keine Treffer</span>';
+    h += `<button class="offbtn ${stale ? 'stale' : ''}" data-act="offcheck">${!sc ? 'Angebote prüfen' : stale ? 'neu prüfen' : 'nochmal prüfen'}</button></div>`;
+    if (sc) for (const [m] of sc) {
+      h += `<div class="offmk"><div class="offmh">${mLogo(m)}${esc((market(m) || {}).name || m)}${o.markets[m] && o.markets[m].gueltig ? ` <small>${esc(o.markets[m].gueltig)}</small>` : ''}</div><ul>`;
+      for (const p of offerItems()) for (const x of (mt.rows[p.key] || []).filter(x => x.m === m)) h += `<li><b>${esc(p.label)}</b> → ${esc(x.n)}${x.p ? ' · ' + esc(x.p) : ''}${x.g === 'a' ? ' <small>(ähnlich)</small>' : ''}</li>`;
+      h += '</ul></div>';
+    }
+    const none = state.markets.filter(m => !OFFER_SOURCES[m.id]).map(m => m.name);
+    if (none.length) h += `<p class="dimt">Ohne Online-Angebote: ${esc(none.join(', '))}.</p>`;
+    return h + '</div>';
+  }
+
   // Ausschnitt [ymin, xmin, ymax, xmax] (0–1000) aus einem Foto schneiden
   function cropImg(img, box) {
     if (!Array.isArray(box) || box.length !== 4) return img;
@@ -2362,7 +2377,7 @@ Regeln:
   // Jede Listenzeile, jeder Planeintrag, jedes Rezept und jeder Vorratseintrag ist ein eigenes Dokument;
   // Einstellungen und Verlauf je ein Dokument. So überschreiben sich zwei Handys nicht gegenseitig.
   const COLS = ['rows', 'plan', 'recipes', 'pantry'];
-  const CONFIG_KEYS = ['markets', 'categories', 'overrides', 'marketOverrides', 'slots', 'defaultPortions', 'defaultMarket', 'v', 'packs'];
+  const CONFIG_KEYS = ['markets', 'categories', 'overrides', 'marketOverrides', 'slots', 'defaultPortions', 'defaultMarket', 'v', 'packs', 'offersOff'];
   var sync = { db: null, ready: false, got: {}, first: {}, synced: { rows: {}, plan: {}, recipes: {}, pantry: {}, config: null, history: null }, flushing: false, again: false, timer: null, status: 'local', warned: false, pendingRender: false, initTried: false };
   const tabId = L.uid();
 

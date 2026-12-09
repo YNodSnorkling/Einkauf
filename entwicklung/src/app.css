@@ -416,3 +416,15 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .oitem .mname { font-size: 10px; }
 .opt .mlogo { width: 44px; max-width: none; text-align: center; }
 .offerr small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; word-break: break-word; }
+.offhead { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; margin-right: 2px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 12px; padding: 3px 9px; font: inherit; font-size: 12px; height: 24px; white-space: nowrap; }
+.offhead .mlogo { height: 14px; margin-right: 2px; }
+.offhead b { color: var(--accent); font-weight: 600; }
+.offhead.open { border-color: var(--accent); }
+.offhead.stale { border-style: dashed; border-color: var(--accent); }
+.offhead.err { color: var(--danger); border-color: var(--danger); }
+.offhead.busy { color: var(--accent); }
+.top .offhead + .icon-btn { margin-left: 0; }
+.offrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.offrow .offbtn { margin-left: auto; }
+.offdetail .offerr { margin: 6px 0; }
+.offdetail .offbusy { margin: 8px 0; }
