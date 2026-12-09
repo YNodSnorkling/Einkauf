@@ -7,35 +7,35 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function me() { return request.auth.uid; }
-    function path(p) { return /databases/$(database)/documents/$(p); }
-    function isAdmin() { return signedIn() && exists(path('admins/' + me())); }
-    function hasHome() { return signedIn() && exists(path('members/' + me())); }
-    function isMember(hid) { return hasHome() && get(path('members/' + me())).data.hid == hid; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function hasHome() { return signedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid)); }
+    function isMember(hid) { return hasHome() && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.hid == hid; }
+    function boot() { return getAfter(/databases/$(database)/documents/system/bootstrap).data; }
+    function bootExists() { return exists(/databases/$(database)/documents/system/bootstrap); }
     function validInvite(code, hid) {
-      let inv = get(path('invites/' + code));
-      return inv != null && inv.data.hid == hid && inv.data.expires > request.time.toMillis();
+      return exists(/databases/$(database)/documents/invites/$(code))
+        && get(/databases/$(database)/documents/invites/$(code)).data.hid == hid
+        && get(/databases/$(database)/documents/invites/$(code)).data.expires > request.time.toMillis();
     }
 
     // Einmalige Einrichtung: wer den Umzug startet, wird Verwalter (geht nur ein einziges Mal)
     match /system/bootstrap {
       allow get: if signedIn();
-      allow create: if signedIn() && request.resource.data.admin == me();
+      allow create: if signedIn() && request.resource.data.admin == request.auth.uid;
     }
     match /admins/{uid} {
-      allow get: if signedIn() && uid == me();
-      allow create: if signedIn() && uid == me()
-        && getAfter(path('system/bootstrap')).data.admin == me()
-        && !exists(path('system/bootstrap'));
+      allow get: if signedIn() && uid == request.auth.uid;
+      allow create: if signedIn() && uid == request.auth.uid && !bootExists() && boot().admin == request.auth.uid;
     }
 
     match /members/{uid} {
-      allow get: if signedIn() && (uid == me() || isAdmin());
+      allow get: if signedIn() && (uid == request.auth.uid || isAdmin());
       allow list: if isAdmin();
       // Beitreten mit gültigem Code – oder der Verwalter bei der Einrichtung
-      allow create: if signedIn() && uid == me() && (
+      allow create: if signedIn() && uid == request.auth.uid && (
         (request.resource.data.role == 'member' && validInvite(request.resource.data.code, request.resource.data.hid))
-        || (request.resource.data.role == 'admin' && existsAfter(path('admins/' + me())) && !exists(path('system/bootstrap')))
+        || (request.resource.data.role == 'admin' && !bootExists()
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid)))
       );
       allow delete: if isAdmin();
     }
@@ -43,16 +43,15 @@ service cloud.firestore {
     match /invites/{code} {
       allow get: if signedIn();      // einen Code prüfen
       allow list: if isAdmin();      // alle Codes nur für den Verwalter
-      allow create: if signedIn() && request.resource.data.createdBy == me()
-        && (isAdmin() || isMember(request.resource.data.hid)
-            || existsAfter(path('admins/' + me())) || getAfter(path('system/bootstrap')).data.admin == me());
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid
+        && (isAdmin() || isMember(request.resource.data.hid));
       allow delete: if isAdmin();
     }
 
     match /households/{hid} {
       allow get: if isMember(hid) || isAdmin();
       allow list: if isAdmin();
-      allow create: if isAdmin() || (getAfter(path('system/bootstrap')).data.hid == hid && getAfter(path('system/bootstrap')).data.admin == me());
+      allow create: if isAdmin() || (!bootExists() && boot().hid == hid && boot().admin == request.auth.uid);
       allow update: if isAdmin();
       // Liste, Plan, Rezepte, Vorrat, Einstellungen des Haushalts
       match /{document=**} {
