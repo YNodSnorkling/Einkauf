@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4e5269">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Einkauf">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Einkauf</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
+  window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
+</script>
+<script>window.__build = '/*BUILD*/';</script>
+<script>/*AICALL*/</script>
+<script type="module">
+  const VER = '13.2.0';
+  const cfg = /*FIREBASE_CONFIG*/null;
+  try {
+    if (!cfg) throw new Error('keine Firebase-Konfiguration');
+    const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-app.js`);
+    const fs = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-firestore.js`);
+    const au = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-auth.js`);
+    const app = initializeApp(cfg);
+    const store = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
+    const auth = au.getAuth(app);
+    await au.setPersistence(auth, au.indexedDBLocalPersistence).catch(() => {});
+    const wrapDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: s.metadata });
+    const err = e => ({ code: (e && e.code || 'unavailable').replace(/-/g, '_').replace('permission_denied', 'permission_denied'), message: e && e.message });
+    const docRef = p => ({
+      id: p.split('/').pop(), path: p,
+      get: async () => wrapDoc(await fs.getDoc(fs.doc(store, p))),
+      set: d => fs.setDoc(fs.doc(store, p), d).catch(e => { throw err(e); }),
+      delete: () => fs.deleteDoc(fs.doc(store, p)).catch(e => { throw err(e); }),
+      acquire: async () => ({ acquired: true }),
+      onSnapshot: (next, error) => fs.onSnapshot(fs.doc(store, p), { includeMetadataChanges: true }, s => next(wrapDoc(s)), e => error && error(err(e))),
+    });
+    const db = {
+      // mehrere Schreibvorgänge auf einmal (alles oder nichts) – für Haushalt anlegen und Beitreten
+      batch: async ops => {
+        const b = fs.writeBatch(store);
+        for (const o of ops) { if (o.op === 'delete') b.delete(fs.doc(store, o.path)); else b.set(fs.doc(store, o.path), o.data); }
+        try { await b.commit(); } catch (e) { throw err(e); }
+      },
+      doc: docRef,
+      collection: p => ({
+        path: p, doc: id => docRef(p + '/' + id),
+        getAll: async () => { try { return (await fs.getDocs(fs.collection(store, p))).docs.map(wrapDoc); } catch (e) { throw err(e); } },
+        onSnapshot: (next, error) => fs.onSnapshot(fs.collection(store, p), { includeMetadataChanges: true },
+          s => next({ docs: s.docs.map(wrapDoc), size: s.size, empty: s.empty, metadata: s.metadata, docChanges: () => s.docChanges().map(c => ({ type: c.type, doc: wrapDoc(c.doc) })) }),
+          e => error && error(err(e))),
+      }),
+    };
+    // KI (Gemini über Firebase AI Logic) – nur der reine Aufruf. Welche Aufgabe welches Modell,
+    // Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
+    let aiP = null, appCheckDone = false;
+    const aiBase = () => aiP || (aiP = (async () => {
+      if (cfg.recaptchaKey && !appCheckDone) {
+        const ac = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-app-check.js`);
+        ac.initializeAppCheck(app, { provider: cfg.recaptchaType === 'v3' ? new ac.ReCaptchaV3Provider(cfg.recaptchaKey) : new ac.ReCaptchaEnterpriseProvider(cfg.recaptchaKey), isTokenAutoRefreshEnabled: true });
+        appCheckDone = true;
+      }
+      const m = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-ai.js`);
+      return { m, ai: m.getAI(app, { backend: new m.GoogleAIBackend(), useLimitedUseAppCheckTokens: !!cfg.recaptchaKey }) };
+    })().catch(e => { aiP = null; throw e; }));
+    const call = window.__makeAiCall(aiBase);
+    window.__fbResolve({
+      ai: { call },
+      db,
+      user: () => auth.currentUser,
+      onUser: cb => au.onAuthStateChanged(auth, cb),
+      signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw),
+      signUp: (email, pw) => au.createUserWithEmailAndPassword(auth, email, pw),
+      signOut: () => au.signOut(auth),
+      resetPassword: email => au.sendPasswordResetEmail(auth, email),
+      app, VER,
+    });
+  } catch (e) {
+    console.error('Firebase nicht verfügbar:', e);
+    window.__fbResolve(null);
+  }
+</script>
+<script>/*LOGIC*/</script>
+<script>/*APP*/</script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
