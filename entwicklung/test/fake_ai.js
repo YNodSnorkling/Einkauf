@@ -25,20 +25,6 @@ window.__aiSim = async req => {
 window.__aiAnswer = req => {
   const p = req.prompt;
   if (/Antworte nur mit: OK/.test(p)) return 'OK';
-  if (/ob man es für den Eintrag kaufen würde/.test(p)) {
-    window.__matchPrompts = (window.__matchPrompts || []).concat([p]); window.__matchPrompt = p;
-    const treffer = [];
-    for (const b of p.split(/\n\n/)) {
-      const m = b.match(/^Eintrag (\d+): „(.+)“\n([\s\S]*)$/); if (!m) continue;
-      const cands = [...m[3].matchAll(/^  (\w+?\d+): (.+?)(?: – |$)/gm)].map(x => ({ a: x[1], n: x[2] }));
-      for (const c of cands) {
-        if (/lachs/i.test(m[2]) && /Lachsfilet/.test(c.n)) treffer.push({ e: +m[1], a: c.a, g: 'genau', w: 'Lachsfilet ist Lachs' });
-        if (/äpfel/i.test(m[2]) && /Äpfel/.test(c.n) && c.a.startsWith('globus')) treffer.push({ e: +m[1], a: c.a, g: 'aehnlich', w: 'andere Sorte' });
-      }
-    }
-    treffer.push({ e: 99, a: 'aldi1', g: 'genau' }, { e: 1, a: 'gibtsnicht7', g: 'genau' }); // Unsinn wird ignoriert
-    return { treffer };
-  }
   if (/„Zum Prospekt“/.test(p)) return { url: 'https://wasgau-dlog.1kcloud.com/abc123/' };
   if (/Angebote, die du dort findest/.test(p)) {
     window.__offerPrompts = (window.__offerPrompts || []).concat([p]);
