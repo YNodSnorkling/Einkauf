@@ -1,56 +1,23 @@
-import json
-M = {
- 'Spaghetti aglio e olio': 'de:Spaghetti aglio e olio', 'Spaghetti Carbonara': 'de:Spaghetti alla carbonara',
- "Penne all'arrabbiata": 'de:Penne all’arrabbiata|en:Arrabbiata sauce', 'Pasta al pomodoro': 'en:Pasta al pomodoro',
- 'Spaghetti Bolognese': 'de:Ragù alla bolognese', 'Cacio e pepe': 'de:Cacio e pepe|en:Cacio e pepe',
- 'Trofie mit Pesto genovese': 'de:Trofie|de:Pesto', 'Gnocchi mit Salbeibutter': 'de:Gnocchi',
- 'Ofen-Gnocchi mit Tomaten und Mozzarella': 'en:Gnocchi alla sorrentina|de:Gnocchi', 'Risotto ai funghi': 'en:Mushroom risotto|de:Risotto',
- 'Zitronenrisotto mit Erbsen': 'de:Risotto', 'Minestrone': 'de:Minestrone', 'Pasta alla Norma': 'de:Pasta alla Norma|en:Pasta alla Norma',
- 'Pasta e fagioli': 'de:Pasta e fagioli|en:Pasta e fagioli', 'Melanzane alla parmigiana': 'de:Parmigiana di melanzane|en:Parmigiana',
- 'Saltimbocca alla romana': 'de:Saltimbocca', 'Pollo alla cacciatora': 'en:Chicken cacciatore', 'Panzanella': 'de:Panzanella|en:Panzanella',
- 'Focaccia mit Rosmarin': 'de:Focaccia', 'Pizza Margherita': 'de:Pizza Margherita', 'Pizza Prosciutto e funghi': 'de:Pizza',
- 'Pizza bianca mit Kartoffeln und Rosmarin': 'en:Pizza bianca|de:Pizza', 'Flammkuchen': 'de:Flammkuchen',
- 'Shakshuka': 'de:Shakshuka', 'Grüne Shakshuka mit Spinat': 'de:Shakshuka', 'Ofen-Blumenkohl mit Tahini': 'de:Blumenkohl',
- 'Geröstete Aubergine mit Joghurt und Granatapfel': 'en:Baba ghanoush|de:Aubergine', 'Mejadra (Linsen-Reis mit Röstzwiebeln)': 'en:Mujaddara',
- "Süßkartoffeln mit Feta und Za'atar": 'de:Süßkartoffel', 'Hummus-Bowl mit gewürzten Kichererbsen': 'de:Hummus', 'Falafel mit Tahinisoße': 'de:Falafel',
- 'Fattoush': 'en:Fattoush', 'Tabouleh': 'de:Taboulé|en:Tabbouleh', 'Couscous-Salat mit Ofengemüse': 'de:Couscous',
- 'Kichererbsen-Spinat-Eintopf': 'en:Chana masala|de:Kichererbse', 'Linsensalat mit Feta und Kräutern': 'en:Lentil soup|de:Linsen',
- 'Butternut-Kürbissuppe mit Ingwer': 'de:Kürbissuppe', 'Gefüllte Paprika mit Bulgur und Feta': 'de:Gefüllte Paprika',
- 'Ofengemüse mit Halloumi': 'de:Halloumi', 'Zucchini-Kräuter-Puffer mit Joghurt': 'en:Kolokithokeftedes|de:Zucchini',
- 'Zitronen-Sumach-Hähnchen aus dem Ofen': 'en:Musakhan|de:Sumach', 'Köfte in Tomatensoße': 'de:Köfte',
- 'Gebratener Reis mit Ei und Gemüse': 'de:Gebratener Reis|en:Fried rice', 'Pad Thai': 'de:Pad Thai', 'Rotes Thai-Curry mit Gemüse': 'en:Red curry',
- 'Grünes Thai-Curry mit Hähnchen': 'en:Green curry', 'Chicken Teriyaki': 'de:Teriyaki|en:Teriyaki', 'Bibimbap': 'de:Bibimbap',
- 'Schnelle Hühner-Ramen': 'de:Ramen', 'Sommerrollen mit Erdnuss-Dip': 'en:Gỏi cuốn', 'Mapo Tofu': 'en:Mapo tofu',
- 'Gebratene Nudeln mit Gemüse': 'en:Chow mein', 'Hähnchen süß-sauer': 'en:Sweet and sour chicken', 'Pho mit Rindfleisch': 'de:Phở|en:Pho',
- 'Chana Masala': 'en:Chana masala', 'Butter Chicken': 'de:Butter Chicken|en:Butter chicken', 'Palak Paneer': 'de:Palak Paneer|en:Palak paneer',
- 'Süßkartoffel-Kokos-Curry': 'de:Süßkartoffel', 'Poke Bowl mit Lachs': 'en:Poke (dish)', 'Tom Kha Gai': 'de:Tom Kha Gai|en:Tom kha kai',
- 'Okonomiyaki (japanischer Kohlpfannkuchen)': 'de:Okonomiyaki', 'Yakisoba mit Hähnchen': 'en:Yakisoba', 'Hühnersuppe mit Nudeln': 'de:Hühnersuppe|en:Chicken soup',
- 'Dampfnudeln mit Vanillesoße': 'de:Dampfnudel', 'Pfälzer Grumbeersupp (Kartoffelsuppe)': 'de:Kartoffelsuppe', 'Kaiserschmarrn mit Apfelmus': 'de:Kaiserschmarrn',
- 'Pfannkuchen': 'de:Pfannkuchen', 'Käsespätzle mit Röstzwiebeln': 'de:Käsespätzle', 'Rindergulasch': 'de:Gulasch', 'Frikadellen mit Kartoffelsalat': 'de:Frikadelle',
- 'Schnitzel Wiener Art mit Kartoffelsalat': 'de:Wiener Schnitzel', 'Linseneintopf mit Würstchen': 'de:Linseneintopf|de:Linsensuppe', 'Erbsensuppe': 'de:Erbsensuppe',
- 'Königsberger Klopse': 'de:Königsberger Klopse', 'Zürcher Geschnetzeltes mit Spätzle': 'de:Zürcher Geschnetzeltes', 'Lachs mit Ofengemüse und Zitrone': 'en:Salmon as food',
- 'Backfisch mit Remoulade': 'de:Backfisch|en:Fish and chips', 'Kartoffelgratin': 'de:Gratin dauphinois', 'Spinat mit Spiegelei und Kartoffeln': 'de:Spiegelei',
- 'Pellkartoffeln mit Kräuterquark': 'de:Pellkartoffel', 'Maultaschen geschmälzt mit Kartoffelsalat': 'de:Maultasche', 'Ofenkartoffeln mit Sour Cream': 'en:Baked potato',
- 'Brathähnchen mit Kartoffeln': 'de:Brathähnchen|en:Roast chicken', 'Caesar Salad': 'de:Caesar Salad', 'Griechischer Salat mit Fladenbrot': 'de:Griechischer Salat',
- 'Asiatischer Nudelsalat mit Erdnuss-Dressing': 'en:Sesame noodles|de:Soba', 'Chili sin Carne': 'de:Chili con Carne', 'Chili con Carne': 'de:Chili con Carne',
- 'Burger selbstgemacht': 'de:Hamburger', 'Tacos mit Hähnchen und Pico de Gallo': 'de:Taco', 'Quesadillas mit Bohnen und Käse': 'de:Quesadilla',
- 'Burrito Bowl': 'en:Burrito', 'Moussaka': 'de:Moussaka', 'Paella mit Hähnchen und Garnelen': 'de:Paella', 'Ratatouille mit Baguette': 'de:Ratatouille',
- "Shepherd's Pie": 'en:Shepherd\'s pie', 'Gemüse-Lasagne mit Spinat und Ricotta': 'de:Lasagne', 'Spaghetti mit Zitrone, Ricotta und Spinat': 'en:Spaghetti al limone|de:Spaghetti',
- 'Linguine mit Garnelen und Kirschtomaten': 'en:Shrimp scampi', 'Ofen-Ratatouille-Hähnchen mit Feta': 'de:Ratatouille', 'Kürbis-Risotto mit Salbei': 'de:Risotto',
- 'Ofen-Kürbis mit Linsen und Ziegenkäse': 'de:Hokkaido (Kürbis)|de:Kürbis', 'Kartoffel-Lauch-Suppe': 'en:Leek soup|en:Vichyssoise', 'Tomatensuppe mit Grilled Cheese': 'de:Tomatensuppe|en:Tomato soup',
- 'Gulaschsuppe': 'de:Gulaschsuppe|de:Gulasch', 'Thai-Kokos-Suppe mit Kürbis': 'de:Kürbissuppe', 'Hähnchen-Gemüse-Pfanne mit Reis': 'en:Stir frying',
- 'Spaghetti alle vongole': 'de:Spaghetti alle vongole|en:Spaghetti alle vongole', 'Pasta mit Brokkoli und Salsiccia': 'de:Orecchiette', 'Hackbällchen in Tomatensoße mit Spaghetti': 'en:Spaghetti and meatballs',
- 'Gefüllte Cannelloni mit Spinat': 'de:Cannelloni', 'Wraps mit Hähnchen und Joghurtsoße': 'en:Wrap (food)', 'Ofen-Fajitas': 'de:Fajita|en:Fajita',
- 'Hähnchen-Curry mit Mango': 'en:Chicken curry', 'Teriyaki-Lachs mit Reis und Gurkensalat': 'de:Teriyaki', 'Udon-Nudelsuppe mit Tofu': 'de:Udon',
- 'Grünkohl-Kartoffel-Pfanne mit Feta': 'de:Grünkohl', 'Arme Ritter mit Beeren': 'de:Arme Ritter', 'Grießbrei mit Zimt und Kirschen': 'de:Grießbrei',
- 'Apfelstrudel mit Vanillesoße': 'de:Apfelstrudel', 'Zwetschgenkuchen vom Blech': 'de:Zwetschgenkuchen', 'Ofen-Feta-Pasta': 'en:Baked feta pasta|de:Feta',
- 'Nudelauflauf mit Schinken und Käse': 'de:Nudelauflauf', 'Spätzle-Gemüse-Pfanne mit Bergkäse': 'de:Spätzle', 'Kartoffel-Blumenkohl-Curry (Aloo Gobi)': 'en:Aloo gobi',
- 'Lahmacun (türkische Pizza)': 'de:Lahmacun', 'Gnocchi-Pfanne mit Pilzen und Spinat': 'de:Gnocchi', 'Lachs-Spinat-Lasagne': 'de:Lasagne',
-}
-p = 'src/site/rezepte-paket-1.json'  # aus dem Ordner entwicklung/ starten
-L = json.load(open(p))
-miss = [r['title'] for r in L if r['title'] not in M]
-assert not miss, miss
-for r in L: r['img'] = M[r['title']]
-json.dump(L, open(p, 'w'), ensure_ascii=False)
-print(len(L), 'ok')
+# Ordnet jedem Paket-Rezept sein Foto aus src/site/bilder/ zu (Datei <kurzname>.webp).
+# Die Fotos selbst erzeugt pack/bilder_ki.py. Aus dem Ordner entwicklung/ starten.
+import json, re, unicodedata
+
+def kurzname(title):
+    t = title.lower().replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue').replace('ß', 'ss')
+    t = unicodedata.normalize('NFKD', t).encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z0-9]+', '-', t).strip('-')[:60]
+
+if __name__ == '__main__':
+    import pathlib
+    p = 'src/site/rezepte-paket-1.json'
+    L = json.load(open(p))
+    names = [kurzname(r['title']) for r in L]
+    assert len(set(names)) == len(names), 'doppelte Kurznamen'
+    fehlt = []
+    for r, n in zip(L, names):
+        r.pop('img', None)
+        r.pop('photo', None)
+        if pathlib.Path('src/site/bilder', f'{n}.webp').exists(): r['photo'] = f'bilder/{n}.webp'
+        else: fehlt.append(r['title'])  # behält vorerst sein altes Foto
+    json.dump(L, open(p, 'w'), ensure_ascii=False)
+    print(len(L), 'Rezepte,', len(L) - len(fehlt), 'mit Foto', ('– fehlt: ' + ', '.join(fehlt)) if fehlt else '')

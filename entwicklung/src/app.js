@@ -2423,23 +2423,25 @@ Regeln:
     }
     return '';
   }
-  // Rezepte aus dem Paket ohne Foto: einmalig ein passendes Bild aus Wikipedia holen
+  // Rezepte aus dem Paket: eigene Fotos des fertigen Gerichts (bilder/…) aus der Paket-Datei übernehmen.
+  // Ersetzt auch die früheren Wikipedia-Bilder; selbst gewählte Fotos (Kamera, Upload, Import) bleiben.
   async function packPhotos() {
     if (packPhotos.busy || sync.mode !== 'firebase' || !sync.ready) return;
-    const todo = state.recipes.filter(r => r.pack && !r.photo && !r.photoTried && !r.deletedAt);
+    const old = r => !r.photo || /(^|\.)wiki[mp]edia\.org\//.test(r.photo.replace(/^https?:\/\//, ''));
+    const todo = state.recipes.filter(r => r.pack && !r.deletedAt && old(r));
     if (!todo.length) return;
     packPhotos.busy = true;
     try {
-      const specs = {};
-      try { for (const x of await (await fetch('rezepte-paket-1.json', { cache: 'no-cache' })).json()) specs[x.title] = x.img; } catch (e) { /* ohne Vorgaben */ }
+      const photos = {};
+      for (const id of PACKS) {
+        try { for (const x of await (await fetch(`rezepte-paket-${id.slice(1)}.json`, { cache: 'no-cache' })).json()) if (x.photo) photos[x.title.trim().toLowerCase()] = x.photo; } catch (e) { /* später nochmal */ }
+      }
       let n = 0;
       for (const r of todo) {
-        if (r.photo) continue;
-        const u = await wikiPhoto(r.img || specs[r.title], r.title);
-        if (u) { r.photo = u; n++; } else r.photoTried = true;
-        if (u && n % 10 === 0) { save(); scheduleRender(); }
+        const u = photos[r.title.trim().toLowerCase()];
+        if (u && old(r)) { r.photo = u; n++; }
       }
-      save(); scheduleRender();
+      if (n) { save(); scheduleRender(); }
     } finally { packPhotos.busy = false; }
   }
   // Stand übernehmen: vom Server (asSynced = so ist er dort schon gespeichert) oder aus einer Export-Datei
@@ -2771,5 +2773,5 @@ Regeln:
   document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 60));
   render(null);
   // für Tests und Fehlersuche
-  window.__app = { get state() { return state; }, get ui() { return ui; }, sync, aiRun, aiErrorText, aiLogRead, AI_TASKS };
+  window.__app = { get state() { return state; }, get ui() { return ui; }, sync, aiRun, aiErrorText, aiLogRead, AI_TASKS, packPhotos };
 })();

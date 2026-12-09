@@ -22,6 +22,8 @@ h2 = h2.replace('/*CSS*/', (s/'app.css').read_text()).replace('/*LOGIC*/', (s/'l
 for img in pathlib.Path('img').glob('*.jpg'):
     h2 = h2.replace(f'__IMG_{img.stem}__', 'data:image/jpeg;base64,' + base64.b64encode(img.read_bytes()).decode())
 (site/'index.html').write_text(h2)
-for f in (s/'site').iterdir(): shutil.copy(f, site/f.name)
+for f in (s/'site').iterdir():
+    if f.is_dir(): shutil.copytree(f, site/f.name, dirs_exist_ok=True)  # z. B. bilder/
+    else: shutil.copy(f, site/f.name)
 (site/'.nojekyll').write_text('')
 print('site/index.html', len(h2), 'Zeichen, Firebase-Konfiguration:', 'ja' if cfg != 'null' else 'noch nicht')

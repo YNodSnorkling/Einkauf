@@ -65,8 +65,16 @@ try:
         check(wait_for(A, lambda: A.evaluate('window.__fakeStore.has("config/main")')), 'Gemeinsamer Stand angelegt')
         check(wait_for(A, lambda: A.evaluate('window.__app.state.recipes.length') > 120, 8000), 'Rezeptpaket geladen')
         n_after = A.evaluate('window.__app.state.recipes.length')
-        check(wait_for(A, lambda: A.evaluate("window.__app.state.recipes.filter(r => r.photo && r.photo.includes('upload.wikimedia.org')).length") > 120, 20000), 'Paket-Rezepte bekommen Wikipedia-Fotos')
-        check(any('titles=Dampfnudel' in u for u in wiki_calls), 'Gezielte Artikelsuche (Dampfnudel)')
+        check(A.evaluate("window.__app.state.recipes.filter(r => r.pack && /^bilder\\/[a-z0-9-]+\\.webp$/.test(r.photo)).length") == sum(1 for x in __import__('json').load(open('site/rezepte-paket-1.json')) if x.get('photo')), 'Paket-Rezepte haben eigene Gerichtsfotos')
+        check(not wiki_calls, 'Für Paket-Rezepte keine Wikipedia-Suche mehr')
+        # Altbestand: frühere Wikipedia-Fotos werden ersetzt, selbst gewählte Fotos bleiben
+        A.evaluate('''() => { const rs = window.__app.state.recipes.filter(r => r.pack);
+          rs[0].photo = 'https://upload.wikimedia.org/wikipedia/commons/thumb/x/Gruenkohl.jpg'; rs[1].photo = ''; rs[2].photo = 'data:image/jpeg;base64,AAAA';
+          window.__ids = [rs[0].id, rs[1].id, rs[2].id]; }''')
+        A.evaluate('window.__app.packPhotos()')
+        ph = lambda: A.evaluate('window.__ids.map(id => window.__app.state.recipes.find(r => r.id === id).photo)')
+        check(wait_for(A, lambda: ph()[0].startswith('bilder/') and ph()[1].startswith('bilder/'), 5000), 'Alte Wikipedia-Fotos und fehlende Fotos werden ersetzt')
+        check(ph()[2] == 'data:image/jpeg;base64,AAAA', 'Eigenes Foto bleibt')
         A.click('button.add'); A.keyboard.type('Milch'); A.locator('.top h1').click()
         B = ctx.new_page(); B.on('pageerror', lambda e: errors.append(str(e)))
         B.goto('http://localhost:8766/index.html')
