@@ -148,6 +148,8 @@
   function render(focus) {
     if (typeof sync !== 'undefined' && sync && (sync.status === 'login' || sync.status === 'join')) { const fx0 = focus || captureFocus(); app.innerHTML = sync.status === 'join' ? renderJoin() : renderLogin(); restoreFocus(fx0); return; }
     const fx = focus || captureFocus();
+    // Neuzeichnen im Hintergrund (z. B. Änderung von einem anderen Handy): Text im gerade benutzten Feld behalten
+    if (focus === undefined && fx && fx.sel && isFieldEl(document.activeElement)) fx.value = document.activeElement.value;
     const scr0 = document.getElementById('scr'); if (scr0) scrollMem[scr0.dataset.scrtab] = scr0.scrollTop;
     const page0 = app.querySelector('.page'); const pageTop = page0 ? page0.scrollTop : 0; const pageKey = ui.page + '|' + (ui.editMarket || '') + '|' + (ui.rid || '');
     let html = `<div class="scr" id="scr" data-scrtab="${state.tab}">`;
@@ -190,6 +192,7 @@
     if (fx.id) el = app.querySelector(`[data-id="${fx.id}"] .txt`);
     else if (fx.sel) el = app.querySelector(fx.sel);
     if (!el) return;
+    if (fx.value != null && el.value !== fx.value) el.value = fx.value;
     el.focus({ preventScroll: true });
     const pos = fx.pos == null || fx.pos === 'end' ? el.value.length : Math.min(fx.pos, el.value.length);
     try { el.setSelectionRange(pos, pos); } catch (e) { /* ignorieren */ }
@@ -240,7 +243,7 @@
       const act = activeId && rowById(activeId);
       if (act && !act.done && !shown.has(act.id)) h += rowHtml(act, { noDrag: true });
       h += '</ul>';
-      h += `<div class="add" data-id="__add"><span class="plus">${ICON.plus}</span><span class="addbox"><span class="box"></span></span><input id="addInput" class="add-input txt-add" placeholder="Listeneintrag" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"></div>`;
+      h += `<div class="add" data-id="__add"><span class="plus">${ICON.plus}</span><span class="addbox"><span class="box"></span></span><input id="addInput" class="add-input txt-add" value="${esc(addValue)}" placeholder="Listeneintrag" enterkeyhint="done" autocomplete="off" autocapitalize="sentences"></div>`;
       h += addSuggHtml();
     } else {
       h += '<ul class="rows" id="open">' + openRows().map(r => rowHtml(r)).join('') + '</ul>';

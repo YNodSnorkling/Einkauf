@@ -40,6 +40,20 @@ try:
         A.click('button.add'); A.keyboard.type('Butter'); A.locator('.top h1').click()
         check(wait_for(A, lambda: sorted(texts(A)) == ['Brot', 'Butter', 'Eier']) and wait_for(B, lambda: sorted(texts(B)) == ['Brot', 'Butter', 'Eier']), 'Gleichzeitig eingetragen: nichts geht verloren')
 
+        # Tippen auf A, während B etwas ändert: Der angefangene Text darf nicht verschwinden
+        A.click('[aria-label="Sortieren"]'); A.click('[data-market="aldi"]')
+        A.click('#addInput'); A.keyboard.type('Genesungskarte und Nik')
+        B.click('button.add'); B.keyboard.type('Käse'); B.locator('.top h1').click()
+        check(wait_for(A, lambda: 'Käse' in texts(A)), 'A sieht Käse von B')
+        A.wait_for_timeout(300)
+        check(A.eval_on_selector('#addInput', 'e => e.value') == 'Genesungskarte und Nik' and A.evaluate('document.activeElement.id') == 'addInput', f'Angefangener Text bleibt beim Tippen stehen ({A.eval_on_selector("#addInput", "e => e.value")!r})')
+        A.keyboard.type('olaus'); A.keyboard.press('Enter'); A.locator('.top h1').click(); A.wait_for_timeout(200)
+        check(wait_for(B, lambda: 'Genesungskarte und Nikolaus' in texts(B)), 'Fertiger Eintrag kommt bei B an')
+        B.locator('#open .row', has=B.locator('.txt[value="Käse"]')).locator('.cb').click()
+        B.locator('#open .row', has=B.locator('.txt[value="Genesungskarte und Nikolaus"]')).locator('.cb').click()
+        A.click('[aria-label="Sortieren"]'); A.click('[data-market=""]')
+        check(wait_for(A, lambda: sorted(texts(A)) == ['Brot', 'Butter', 'Eier']), 'Aufgeräumt')
+
         # Reihenfolge
         before = texts(A)
         A.evaluate('window.scrollTo(0,0)')
