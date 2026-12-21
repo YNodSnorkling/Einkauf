@@ -180,7 +180,7 @@
   function captureFocus() {
     const a = document.activeElement;
     if (!a || !a.matches || !a.matches('input, textarea')) return null;
-    if (a.id) return { sel: '#' + a.id, pos: a.selectionStart };
+    if (a.id) return { sel: '#' + a.id, pos: a.selectionStart, top: a.scrollTop, sheetTop: a.closest('.sheet')?.scrollTop };
     const vrow = a.closest('[data-vid]');
     if (vrow) return { sel: `[data-vid="${vrow.dataset.vid}"] .vtxt`, pos: a.selectionStart };
     const row = a.closest('[data-id]');
@@ -196,6 +196,9 @@
     el.focus({ preventScroll: true });
     const pos = fx.pos == null || fx.pos === 'end' ? el.value.length : Math.min(fx.pos, el.value.length);
     try { el.setSelectionRange(pos, pos); } catch (e) { /* ignorieren */ }
+    // Lange Texte: Ausschnitt behalten, sonst springt das neu gezeichnete Feld an den Anfang
+    if (fx.top) el.scrollTop = fx.top;
+    if (fx.sheetTop) { const sheet = el.closest('.sheet'); if (sheet) sheet.scrollTop = fx.sheetTop; }
   }
 
   function rowHtml(r, opts = {}) {
@@ -640,6 +643,8 @@
 
   app.addEventListener('focusout', e => {
     const inp = e.target;
+    // Zurückgestelltes Neuzeichnen nachholen – kurz warten, damit ein Tippen auf einen Knopf noch ankommt
+    if (inp.id === 'etext') { if (sync.waitText) { sync.waitText = false; setTimeout(scheduleRender, 300); } return; }
     if (inp.id === 'addInput') { setTimeout(() => { if (document.activeElement?.id !== 'addInput') { app.querySelectorAll('.sugg[data-for="__add"]').forEach(s => s.remove()); } }, 0); return; }
     if (!inp.classList.contains('txt')) return;
     const id = inp.closest('.row')?.dataset.id;
@@ -2456,6 +2461,8 @@ Regeln:
   // ---- Lesen ----
   function scheduleRender() {
     if (dragging) { sync.pendingRender = true; return; }
+    // Freitext im Plan: beim Schreiben das Feld nicht austauschen, sonst springen Text und Schreibmarke (iPhone)
+    if (document.activeElement?.id === 'etext') { sync.waitText = true; return; }
     if (sync.rq) return;
     sync.rq = requestAnimationFrame(() => { sync.rq = 0; render(); });
   }

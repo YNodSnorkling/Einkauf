@@ -77,6 +77,34 @@ try:
         A.click('[data-tab="vorrat"]')
         check(wait_for(A, lambda: 'Linsen' in A.eval_on_selector_all('[data-vsec="now"] .vtxt', 'e => e.map(x => x.value)')), 'Vorrat geteilt')
 
+        # Langer Freitext im Plan: Änderungen von B dürfen Feld, Ausschnitt und Schreibmarke nicht verschieben
+        sun = (datetime.date.fromisoformat(sat) + datetime.timedelta(days=1)).isoformat()
+        A.click('[data-tab="plan"]'); A.click(f'[data-pslot="{sun}|abend"]'); A.fill('#pq', 'Fondue'); A.click('[data-act="pfree"]')
+        A.click('.pcard.free'); A.click('#etext'); A.keyboard.press('Control+End')
+        for i in range(12): A.keyboard.press('Enter'); A.keyboard.type(f'Soße {i}')
+        top = 'document.getElementById("etext").scrollTop'
+        atEnd = '(e => e.scrollHeight - e.clientHeight - e.scrollTop < 16)(document.getElementById("etext"))'
+        check(A.evaluate(top) > 50 and A.evaluate(atEnd), 'Schreibmarke am Ende ist sichtbar')
+        A.evaluate('document.getElementById("etext").dataset.alt = "1"')
+        B.click('[data-vadd="now"]'); B.keyboard.type('Nudeln'); B.locator('.top h1').click()
+        check(wait_for(A, lambda: 'Nudeln' in A.evaluate('window.__app.state.pantry.now.map(x => x.text)')), 'Änderung von B ist bei A angekommen')
+        A.wait_for_timeout(700)
+        check(A.evaluate('document.getElementById("etext").dataset.alt') == '1' and A.evaluate(atEnd), 'Freitext-Feld bleibt beim Schreiben unberührt')
+        A.keyboard.type(' extra')
+        check(A.input_value('#etext').endswith('Soße 11 extra') and A.evaluate(atEnd), 'Weiterschreiben an derselben Stelle')
+        A.evaluate('document.getElementById("etext").scrollTop = 0'); check(A.evaluate(top) == 0, 'Text lässt sich zurückscrollen')
+        A.click('.sheet [data-act="closeSheet"]')
+        check('Soße 11 extra' in A.inner_text('.pcard.free'), 'Langer Freitext gespeichert')
+        # Andere lange Felder werden neu gezeichnet, behalten aber ihren Ausschnitt
+        A.click('[data-tab="rezepte"]'); A.click('[data-act="radd"]'); A.click('[data-act="rnew"]')
+        A.fill('#d_steps', '\n'.join(f'Schritt {i}' for i in range(40))); A.click('#d_steps'); A.keyboard.press('Control+End')
+        before_top = A.evaluate('document.getElementById("d_steps").scrollTop')
+        A.evaluate('document.getElementById("d_steps").dataset.alt = "1"')
+        B.click('[data-vadd="now"]'); B.keyboard.type('Reis'); B.locator('.top h1').click()
+        check(wait_for(A, lambda: A.evaluate('document.getElementById("d_steps").dataset.alt || ""') == ''), 'Rezeptfeld wurde neu gezeichnet')
+        check(before_top > 50 and abs(A.evaluate('document.getElementById("d_steps").scrollTop') - before_top) < 3, 'Zubereitung springt nicht an den Anfang')
+        A.click('.page [aria-label="Zurück"], .page [aria-label="Abbrechen"]')
+
         # Neues Rezept mit Foto
         A.click('[data-tab="rezepte"]'); A.click('[data-act="radd"]'); A.click('[data-act="rnew"]')
         A.fill('#d_title', 'Testsuppe'); A.fill('#d_ingredients', '1 Kürbis')
