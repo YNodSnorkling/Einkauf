@@ -208,7 +208,7 @@ textarea.field { min-height: 120px; resize: vertical; }
 .chips.pad { padding: 0 22px 6px; }
 .eitem { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 22px; }
 .ename { flex: 1; text-align: left; font-size: 16.5px; padding: 8px 0; }
-.freetext { font-style: italic; font-size: 17px; margin: 6px 22px 12px; }
+textarea#etext { min-height: 72px; }
 .opt.danger { color: var(--danger); }
 .opt.danger svg { color: var(--danger); }
 .opt.free small { color: var(--accent); }
