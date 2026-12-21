@@ -88,6 +88,11 @@ try:
         pathlib.Path('/tmp/export.json').write_text(__import__('json').dumps(exp))
         A.click('[aria-label="Einstellungen"]')
         check('Angemeldet als papa@example.com' in A.inner_text('.page'), 'Konto in den Einstellungen')
+        # Warten, bis im Hintergrund nichts mehr neu gezeichnet wird – sonst wird das Datei-Feld während der Auswahl ausgetauscht
+        def ruhig():
+            A.evaluate('document.querySelector("#importJson").dataset.alt = "1"'); A.wait_for_timeout(600)
+            return A.evaluate('document.querySelector("#importJson").dataset.alt || ""') == '1'
+        check(wait_for(A, ruhig, 6000), 'Seite ist vor dem Import ruhig')
         A.set_input_files('#importJson', '/tmp/export.json')
         check(wait_for(A, lambda: A.evaluate('window.__app.state.recipes.map(r => r.title)') == ['Importiertes Rezept']), 'Import übernimmt Rezepte')
         check(wait_for(B, lambda: texts(B) == ['Klopapier']), 'Import kommt beim zweiten Gerät an')
