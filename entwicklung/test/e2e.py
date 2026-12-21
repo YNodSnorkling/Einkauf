@@ -213,6 +213,25 @@ with sync_playwright() as p:
     check(page.locator('.row.heading .txt[value="Drogeriemarkt"]').count() == 1, 'Nach Enter wird es zur Überschrift')
     check(page.evaluate("getComputedStyle(document.querySelector('.row.active .txt')).caretColor") == 'rgb(255, 201, 100)', 'Cursor in Akzentfarbe')
     page.keyboard.press('Escape'); page.locator('.top h1').click()
+    # Enter mitten im Eintrag teilt ihn (unsortiert und sortiert)
+    def split_at(text, pos):
+        t = row(page, text).locator('.txt'); t.click()
+        t.evaluate('(e, p) => e.setSelectionRange(p, p)', pos); page.keyboard.press('Enter')
+    page.click('[data-act="addrow"]'); page.keyboard.type('Brötchen Butterschmalz'); page.locator('.top h1').click(); page.wait_for_timeout(50)
+    n = len(open_texts(page)); split_at('Brötchen Butterschmalz', 9)
+    t5 = open_texts(page)
+    check(len(t5) == n + 1 and t5[t5.index('Brötchen'):][:2] == ['Brötchen', 'Butterschmalz'], 'Enter mitten im Eintrag teilt ihn in zwei Zeilen')
+    check(page.evaluate("[document.activeElement.value, document.activeElement.selectionStart]") == ['Butterschmalz', 0], 'Cursor steht am Anfang des neuen Eintrags')
+    page.locator('.top h1').click(); page.wait_for_timeout(50)
+    page.reload(); check(open_texts(page) == t5, 'Geteilter Eintrag bleibt nach Neuladen erhalten')
+    split_at('Brötchen', 0); page.keyboard.press('Backspace')
+    check(open_texts(page) == t5, 'Enter am Zeilenanfang teilt nichts')
+    page.locator('.top h1').click(); page.wait_for_timeout(50)
+    page.evaluate("() => { const a = window.__app; a.state.sortMarket = a.state.markets[0].id; const r = a.state.rows.find(x => x.text === 'Butterschmalz'); r.text = 'Butterschmalz Bananen'; localStorage.setItem('familienapp.v1', JSON.stringify(a.state)); }")
+    page.reload(); split_at('Butterschmalz Bananen', 13)
+    t6 = open_texts(page)
+    check('Butterschmalz' in t6 and 'Bananen' in t6 and 'Butterschmalz Bananen' not in t6, 'Teilen klappt auch in der sortierten Ansicht')
+    page.locator('.top h1').click(); page.wait_for_timeout(50); page.click('[data-act="unsort"]')
     # Umstellung eines alten Speicherstands (v1) auf die neuen Kategorien
     page.evaluate('''() => { const s = JSON.parse(localStorage.getItem('familienapp.v1'));
       s.v = 1; s.categories = s.categories.filter(c => !['fruehstueck','aufstrich','kaffee'].includes(c.id)).map(c => c.id === 'suess' ? {id:'suess', name:'Frühstück & Süßes'} : c.id === 'snacks' ? {id:'snacks', name:'Snacks'} : c);
