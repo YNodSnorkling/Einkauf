@@ -1737,7 +1737,6 @@ Regeln: jeden Eintrag genau einmal, unverändert als "item". "cat" ist eine id a
     const r = recipeById(rid); if (!r) return null;
     let e = addTo ? entryById(addTo) : entryAt(date, slot);
     if (!e) { e = { id: L.uid(), date, slot, items: [], text: '', portions: portions || state.defaultPortions }; state.plan.push(e); }
-    if (e.text) e.text = '';
     const it = { id: L.uid(), rid: r.id, title: r.title, snap: r.ingredients, portions: r.portions || 1, skip: [] };
     e.items.push(it);
     addItemToList(e, it, checks || defaultChecks(L.parseIngredients(r.ingredients), true));
@@ -1754,6 +1753,10 @@ Regeln: jeden Eintrag genau einmal, unverändert als "item". "cat" ist eine id a
     stripShares(sh => sh.eid === e.id);
     state.plan = state.plan.filter(x => x !== e);
   }
+  // Freitext eines Eintrags in einer Zeile (im Feld darf er mehrzeilig sein)
+  const entryText = e => (e.text || '').split('\n').map(x => x.trim()).filter(Boolean).join(', ');
+  // Alles, was es zu dieser Mahlzeit gibt: Rezepte zuerst, dann der Freitext
+  const entryParts = e => [...e.items.map(i => i.title), entryText(e)].filter(Boolean);
   function combos(e) {
     const have = new Set(e.items.map(i => i.rid));
     const count = new Map();
@@ -1793,10 +1796,10 @@ Regeln: jeden Eintrag genau einmal, unverändert als "item". "cat" ist eine id a
         const e = entryAt(d, s);
         h += `<div class="slot">${slots.length > 1 ? `<span class="sname">${SLOT_NAME[s]}</span>` : ''}`;
         if (!e) h += `<button class="pempty" data-pslot="${d}|${s}" aria-label="${slotTitle(d, s)} planen">${ICON.plus}</button>`;
-        else if (e.text && !e.items.length) h += `<button class="pcard free" data-pe="${e.id}"><span class="pt"><i>${esc(e.text)}</i></span></button>`;
+        else if (!e.items.length) h += `<button class="pcard free" data-pe="${e.id}"><span class="pt"><i>${esc(entryText(e))}</i></span></button>`;
         else {
-          const [main, ...rest] = e.items;
-          h += `<button class="pcard" data-pe="${e.id}">${thumb(main.rid, main.title)}<span class="pt"><span class="pm">${esc(main.title)}</span>${rest.length ? `<span class="ps">+ ${esc(rest.map(x => x.title).join(', '))}</span>` : ''}</span><span class="pmeta">${(() => { const t = entryDuration(e); return t ? `<span class="pdur ${t >= 90 ? 'long' : ''}">${fmtDur(t)}</span>` : ''; })()}${e.portions !== state.defaultPortions ? `<span class="pp">×${e.portions}</span>` : ''}</span></button>`;
+          const main = e.items[0], rest = entryParts(e).slice(1);
+          h += `<button class="pcard" data-pe="${e.id}">${thumb(main.rid, main.title)}<span class="pt"><span class="pm">${esc(main.title)}</span>${rest.length ? `<span class="ps">+ ${esc(rest.join(', '))}</span>` : ''}</span><span class="pmeta">${(() => { const t = entryDuration(e); return t ? `<span class="pdur ${t >= 90 ? 'long' : ''}">${fmtDur(t)}</span>` : ''; })()}${e.portions !== state.defaultPortions ? `<span class="pp">×${e.portions}</span>` : ''}</span></button>`;
         }
         h += '</div>';
       }
@@ -1991,7 +1994,7 @@ Regeln:
       const q = (sh.q || '').trim();
       const list = pickList(sh);
       if (q && !list.some(r => r.title.toLowerCase() === q.toLowerCase())) {
-        if (!target) h += `<button class="opt" data-act="pfree">${ICON.pen}<span>„${esc(q)}“ als Freitext <small>ohne Zutaten, z. B. Reste</small></span></button>`;
+        if (!sh.swap) h += `<button class="opt" data-act="pfree">${ICON.pen}<span>„${esc(q)}“ als Freitext${target ? ' dazu' : ''} <small>ohne Zutaten, z. B. Reste</small></span></button>`;
         h += `<button class="opt" data-act="pnewrec">${ICON.plus}<span>„${esc(q)}“ als neues Rezept anlegen</span></button>`;
       }
       h += list.map(r => { const lc = lastCooked(r.id); return `<button class="opt" data-prid="${r.id}">${thumb(r.id, r.title, 'pthumb sm')}<span>${r.fav ? '★ ' : ''}${esc(r.title)}${lc ? `<small> · zuletzt ${L.shortDate(lc)}</small>` : ''}</span></button>`; }).join('');
@@ -2020,15 +2023,16 @@ Regeln:
     if (sh.type === 'entry') {
       const e = entryById(sh.eid); if (!e) return '';
       let h = `<h3>${slotTitle(e.date, e.slot)}</h3>`;
-      if (e.text && !e.items.length) {
-        h += `<p class="freetext">${esc(e.text)}</p><button class="opt" data-act="pconv">${ICON.tabRez}<span>Als Rezept anlegen</span></button>`;
-      } else {
+      if (e.items.length) {
         h += `<div class="portions"><label for="eport">Portionen</label><input id="eport" class="field num" type="number" inputmode="numeric" min="1" value="${e.portions}"></div>`;
         h += e.items.map(it => `<div class="eitem">${thumb(it.rid, it.title, 'pthumb sm')}<button class="ename" data-openrid="${it.rid}" data-port="${e.portions}">${esc(it.title)}</button><button class="icon-btn" data-swap="${it.id}" aria-label="Anderes Rezept">${ICON.swap}</button><button class="icon-btn" data-rmitem="${it.id}" aria-label="Entfernen">${ICON.x}</button></div>`).join('');
         const c = combos(e);
         if (c.length) h += `<p class="sheetnote">Zuletzt dazu:</p><div class="chips wrapc pad">${c.map(r => `<button class="fchip" data-combo="${r.id}">+ ${esc(r.title)}</button>`).join('')}</div>`;
-        h += `<button class="opt" data-act="padd">${ICON.plus}<span>Rezept oder Beilage dazu</span></button>`;
       }
+      h += `<textarea id="etext" class="field" rows="2" aria-label="Freitext" placeholder="Noch etwas dazu, z. B. Feldsalat">${esc(e.text || '')}</textarea>`;
+      h += `<button class="btn wide" data-act="closeSheet">Fertig</button>`;
+      h += `<button class="opt" data-act="padd">${ICON.plus}<span>Rezept oder Beilage dazu</span></button>`;
+      if (!e.items.length) h += `<button class="opt" data-act="pconv">${ICON.tabRez}<span>Als Rezept anlegen</span></button>`;
       h += `<button class="opt" data-act="pmove">${ICON.move}<span>Verschieben oder tauschen</span></button><button class="opt danger" data-act="prm">${ICON.trash}<span>Aus dem Plan nehmen</span></button>`;
       return open(h);
     }
@@ -2043,7 +2047,7 @@ Regeln:
           if (!slotsFor(d).includes(s)) continue;
           const x = entryAt(d, s);
           if (e && x === e) continue;
-          const what = !x ? 'frei' : x.items.length ? x.items.map(i => i.title).join(' + ') : x.text;
+          const what = !x ? 'frei' : entryParts(x).join(' + ');
           const hint = !x ? '' : sh.type === 'move' ? ' · tauschen' : ' · dazu';
           h += `<button class="opt ${x ? '' : 'free'}" data-ptarget="${d}|${s}"><span><b>${L.DAYS[L.weekday(d)]} ${L.shortDate(d)}</b> ${SLOT_NAME[s]}<small> – ${esc(what)}${hint}</small></span></button>`;
         }
@@ -2076,7 +2080,7 @@ Regeln:
       planRecipe({ addTo: e.id, rid: r.id }); save(); render(null); showToast(`${r.title} dazu · Zutaten auf der Liste`); return true;
     }
     const rm = t.closest('[data-rmitem]');
-    if (rm) { const snap = snapshot(); const e = entryById(ui.sheet.eid); const it = e.items.find(i => i.id === rm.dataset.rmitem); removeItem(e, it.id); if (!entryById(e.id)) ui.sheet = null; save(); render(null); showToast(`${it.title} entfernt`, () => restore(snap)); return true; }
+    if (rm) { const snap = snapshot(); const e = entryById(ui.sheet.eid); const it = e.items.find(i => i.id === rm.dataset.rmitem); removeItem(e, it.id); if (!entryById(e.id)) ui.sheet = null; else ui.sheet.text0 = null; save(); render(null); showToast(`${it.title} entfernt`, () => restore(snap)); return true; }
     const sw = t.closest('[data-swap]');
     if (sw) { const e = entryById(ui.sheet.eid); ui.sheet = { type: 'pick', addTo: e.id, swap: sw.dataset.swap, q: '', tab: 'all' }; render({ sel: '#pq' }); return true; }
     const or = t.closest('[data-openrid]');
@@ -2107,9 +2111,14 @@ Regeln:
     if (a === 'fillgo') { syncFill(); fillRun(); return true; }
     if (a === 'filldo') { fillApply(); return true; }
     if (a === 'fillback') { ui.sheet.step = 'ask'; ui.sheet.props = null; render(null); return true; }
-    if (a === 'pfree') { const sh = ui.sheet; state.plan.push({ id: L.uid(), date: sh.date, slot: sh.slot, items: [], text: sh.q.trim(), portions: state.defaultPortions }); ui.sheet = null; save(); render(null); return true; }
+    if (a === 'pfree') {
+      const sh = ui.sheet; const e = sh.addTo ? entryById(sh.addTo) : null;
+      if (e) e.text = [e.text, sh.q.trim()].filter(Boolean).join('\n');
+      else state.plan.push({ id: L.uid(), date: sh.date, slot: sh.slot, items: [], text: sh.q.trim(), portions: state.defaultPortions });
+      ui.sheet = null; save(); render(null); return true;
+    }
     if (a === 'pnewrec') { const sh = ui.sheet; ui.afterSave = { date: sh.date, slot: sh.slot, addTo: sh.addTo }; ui.sheet = null; ui.page = 'redit'; ui.draft = draftFrom(null); ui.draft.title = sh.q.trim(); render({ sel: '#d_ingredients' }); return true; }
-    if (a === 'pconv') { const e = entryById(ui.sheet.eid); ui.afterSave = { addTo: e.id }; ui.sheet = null; ui.page = 'redit'; ui.draft = draftFrom(null); ui.draft.title = e.text; render({ sel: '#d_ingredients' }); return true; }
+    if (a === 'pconv') { const e = entryById(ui.sheet.eid); ui.afterSave = { addTo: e.id, fromText: true }; ui.sheet = null; ui.page = 'redit'; ui.draft = draftFrom(null); ui.draft.title = entryText(e); render({ sel: '#d_ingredients' }); return true; }
     if (a === 'padd') { ui.sheet = { type: 'pick', addTo: ui.sheet.eid, q: '', tab: 'all' }; render({ sel: '#pq' }); return true; }
     if (a === 'pmove') { ui.sheet = { type: 'move', eid: ui.sheet.eid }; render(null); return true; }
     if (a === 'prm') { const snap = snapshot(); const e = entryById(ui.sheet.eid); removeEntry(e); ui.sheet = null; save(); render(null); showToast('Aus dem Plan genommen · Zutaten von der Liste entfernt', () => restore(snap)); return true; }
@@ -2131,6 +2140,13 @@ Regeln:
     if (inp.id === 'pq') { ui.sheet.q = inp.value; render(); return true; }
     if (inp.id === 'plport') { const v = parseInt(inp.value, 10); if (v > 0) { ui.sheet.portions = v; render(); } return true; }
     if (inp.id === 'eport') { const v = parseInt(inp.value, 10); if (v > 0) { const e = entryById(ui.sheet.eid); e.portions = v; recomputeAll(); save(); render(); } return true; }
+    if (inp.id === 'etext') {
+      const e = entryById(ui.sheet.eid); if (!e) return true;
+      if (ui.sheet.text0 == null) ui.sheet.text0 = e.text || '';
+      // Ein Eintrag ganz ohne Inhalt darf nicht entstehen: leeres Feld ohne Rezept behält den alten Text
+      e.text = inp.value.trim() || (e.items.length ? '' : ui.sheet.text0);
+      save(); return true;
+    }
     if (inp.id === 'defport') { const v = parseInt(inp.value, 10); if (v > 0) { state.defaultPortions = v; save(); } return true; }
     return false;
   }
@@ -2139,6 +2155,7 @@ Regeln:
     const o = ui.afterSave; if (!o) return false;
     ui.afterSave = null;
     const e = o.addTo ? entryById(o.addTo) : null;
+    if (o.fromText && e) e.text = '';   // der Freitext ist jetzt das Rezept
     planRecipe({ date: o.date || (e && e.date), slot: o.slot || (e && e.slot), addTo: o.addTo, rid: rec.id, portions: rec.portions });
     save();
     ui.page = null; state.tab = 'plan';
