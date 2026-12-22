@@ -771,6 +771,13 @@
     const r = rowById(inp.closest('.row').dataset.id); if (!r) return;
     if (e.key === 'Enter') {
       e.preventDefault();
+      // Cursor mitten im Text: Eintrag dort teilen, der hintere Teil wird ein eigener Eintrag darunter
+      const at = inp.selectionStart, before = inp.value.slice(0, at).trim(), after = inp.value.slice(at).trim();
+      if (!r.done && at === inp.selectionEnd && before && after) {
+        r.text = before; commitRow(r);
+        const n = newRowAfter(r.id); n.text = after; activeId = n.id; focusText = '';
+        save(); render({ id: n.id, pos: 0 }); return;
+      }
       commitRow(r);
       if (state.sortMarket || r.done) { inp.blur(); if (state.sortMarket) setTimeout(() => app.querySelector('#addInput')?.focus(), 0); return; }
       const n = newRowAfter(r.id); activeId = n.id; focusText = ''; save(); render({ id: n.id, pos: 'end' });
