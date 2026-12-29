@@ -420,7 +420,7 @@
       if (L.parseLine(r.text).kind === 'sep') return;
       r.done = true; r.doneAt = Date.now();
     } else {
-      r.done = false; delete r.doneAt;
+      r.done = false; delete r.doneAt; dropOldShares(r);
       state.rows.splice(state.rows.indexOf(r), 1);
       const lastOpen = state.rows.map(x => x.done).lastIndexOf(false);
       state.rows.splice(lastOpen + 1, 0, r);
@@ -477,7 +477,7 @@
     }
   }
   function toggleBack(r, index) {
-    r.done = false; delete r.doneAt;
+    r.done = false; delete r.doneAt; dropOldShares(r);
     state.rows.splice(state.rows.indexOf(r), 1);
     if (index == null) index = newIndex();
     state.rows.splice(index, 0, r);
@@ -1735,9 +1735,20 @@ Regeln: jeden Eintrag genau einmal, unverändert als "item". "cat" ist eine id a
     for (const r of state.rows) if (!r.done && r.shares) r.shares = r.shares.filter(sh => !pred(sh));
     recomputeAll();
   }
+  const shareCurrent = sh => { const v = shareValid(sh); return v && v.e.date >= today() ? v : null; };
+  // Abgehakten Eintrag wieder auf die Liste geholt: Für vergangene oder gelöschte Mahlzeiten wird nicht mehr eingekauft
+  function dropOldShares(r) {
+    if (!r.shares) return;
+    const keep = r.shares.filter(shareCurrent);
+    if (keep.length === r.shares.length) return;
+    r.shares = keep;
+    if (keep.length) recomputeRow(r); else { delete r.shares; delete r.manual; delete r.auto; }
+  }
+  // Hinweis unter dem Eintrag, nur für Mahlzeiten ab heute. Vergangene bleiben verknüpft, damit Verschieben im Plan weiter wirkt
   function rowLabel(r) {
     if (!r.shares || !r.shares.length) return '';
-    const labels = [...new Set(r.shares.map(sh => { const v = shareValid(sh); return v ? `${v.it.title} · ${dayLabel(v.e.date)}` : null; }).filter(Boolean))];
+    const labels = [...new Set(r.shares.map(shareCurrent).filter(Boolean).map(v => `${v.it.title} · ${dayLabel(v.e.date)}`))];
+    if (!labels.length) return '';
     return (r.manual != null ? '+ ' : '') + labels.join(', ');
   }
 
