@@ -67,6 +67,9 @@ Das Repository-Wurzelverzeichnis ist die ausgelieferte Website (GitHub Pages, Br
 - Sync: Diff gegen zuletzt gespeicherten Stand, Schreiben gebündelt (500 ms), Wiederholung alle 20 s, lokale
   Änderungen haben Vorrang vor fremden, solange sie nicht gespeichert sind. Zeilen-Reihenfolge über gebrochene
   `pos`-Werte. Firestore-Offline-Cache aktiv.
+- Noch nicht gespeicherte Änderungen an Liste und Plan liegen zusätzlich auf dem Gerät (`einkauf-ungespeichert`) und werden
+  beim nächsten Start nachgeholt. Hat inzwischen jemand anderes denselben Eintrag geändert, gewinnt der gemeinsame Stand.
+  Angefangener Text im Feld „Listeneintrag“ liegt unter `einkauf-entwurf`.
 
 ### KI (Gemini über Firebase AI Logic, Gemini Developer API, App Check mit reCAPTCHA Enterprise)
 - Kern: `aiRun(task, …)` in app.js. Je Aufgabe Modell, Nachdenk-Stufe und Zeitlimit (`AI_TASKS`):
@@ -112,6 +115,7 @@ Aus dem Ordner `entwicklung/` nach `python3 build.py`:
 | `test/e2e_vorrat.py` | Vorrat und Vorschläge |
 | `test/e2e_sync.py` | Sync zwischen zwei Geräten (claude.ai-Variante) |
 | `test/e2e_site.py` | Website mit nachgebautem Firebase: Anmeldung, Import, KI-Funktionen, Tastatur am iPhone |
+| `test/e2e_verlust.py` | Einträge gehen nicht verloren: App-Start, schnelles Schließen, „Fertig“ vergessen, zweites Handy |
 | `test/e2e_ai.py` | KI unter Störungen: Überlastung, Zeitlimit, kaputte Antworten, Hintergrund, Protokoll |
 | `test/e2e_households.py` | Umzug, Beitritt mit Code, zweiter Haushalt, Trennung der Daten, Regeln (Nachbau) |
 

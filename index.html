@@ -438,7 +438,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '29.12. 11:45';</script>
+<script>window.__build = '29.12. 17:38';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -1034,7 +1034,11 @@ if (typeof module !== 'undefined') module.exports = Logic;
     mem = state;
     if (!fromRemote && typeof sync !== 'undefined' && sync) scheduleFlush();
     if (typeof aiCatSoon === 'function') aiCatSoon();
-    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch (e) { return false; }
+    let ok = true;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { ok = false; }
+    if (pend) pend.ok = ok;
+    keepPending();
+    return ok;
   }
 
   const openRows = () => state.rows.filter(r => !r.done);
@@ -1070,6 +1074,8 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
   function render(focus) {
     if (typeof sync !== 'undefined' && sync && (sync.status === 'login' || sync.status === 'join')) { const fx0 = focus || captureFocus(); app.innerHTML = sync.status === 'join' ? renderJoin() : renderLogin(); restoreFocus(fx0); return; }
+    // Das Feld „Listeneintrag“ gibt es nur in der sortierten Liste: Text übernehmen, bevor es verschwindet
+    if (addValue.trim() && !(state.tab === 'liste' && state.sortMarket && market(state.sortMarket))) { commitAdd(); save(); }
     const fx = focus || captureFocus();
     // Neuzeichnen im Hintergrund (z. B. Änderung von einem anderen Handy): Text im gerade benutzten Feld behalten
     if (focus === undefined && fx && fx.sel && isFieldEl(document.activeElement)) fx.value = document.activeElement.value;
@@ -1185,6 +1191,16 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
 
   let addValue = '';
+  // Angefangener Text im Feld „Listeneintrag“ liegt auch auf dem Gerät, falls die App währenddessen geschlossen wird
+  const DRAFT_KEY = 'einkauf-entwurf';
+  function setAddValue(v) { addValue = v; try { if (v.trim()) localStorage.setItem(DRAFT_KEY, v); else localStorage.removeItem(DRAFT_KEY); } catch (e) { /* nur Sicherheitsnetz */ } }
+  function commitAdd() {
+    const v = addValue.trim(); setAddValue('');
+    if (!v) return false;
+    const prev = doneRows().find(x => x.text.toLowerCase() === v.toLowerCase());
+    if (prev) toggleBack(prev, null); else { const r = newRowAfter(null); r.text = v; addHistory(state, v); }
+    return true;
+  }
   function addSuggHtml() {
     if (!addValue.trim() || document.activeElement?.id !== 'addInput') return '';
     const openLabels = openRows().map(x => L.parseLine(x.text).label);
@@ -1383,7 +1399,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   function applySuggestion(forId, label) {
     const prev = doneRows().find(x => x.text.toLowerCase() === label.toLowerCase());
     if (forId === '__add') {
-      addValue = '';
+      setAddValue('');
       if (prev) { toggleBack(prev, null); } else { const r = newRowAfter(null); r.text = label; addHistory(state, label); }
       save(); render({ sel: '#addInput', pos: 'end' });
       return;
@@ -1568,7 +1584,10 @@ if (typeof module !== 'undefined') module.exports = Logic;
     const inp = e.target;
     // Zurückgestelltes Neuzeichnen nachholen – kurz warten, damit ein Tippen auf einen Knopf noch ankommt
     if (inp.id === 'etext') { if (sync.waitText) { sync.waitText = false; setTimeout(scheduleRender, 300); } return; }
-    if (inp.id === 'addInput') { setTimeout(() => { if (document.activeElement?.id !== 'addInput') { app.querySelectorAll('.sugg[data-for="__add"]').forEach(s => s.remove()); } }, 0); return; }
+    if (inp.id === 'addInput') { setTimeout(() => { if (document.activeElement?.id !== 'addInput') { app.querySelectorAll('.sugg[data-for="__add"]').forEach(s => s.remove());
+      // ohne „Fertig“ verlassen: Der Text steht da wie ein Eintrag, also auch als Eintrag speichern
+      if (commitAdd()) { save(); if (!ui.sheet && !dragging) render(); else { const f = document.getElementById('addInput'); if (f) f.value = ''; } }
+    } }, 0); return; }
     if (!inp.classList.contains('txt')) return;
     const id = inp.closest('.row')?.dataset.id;
     setTimeout(() => {
@@ -1588,7 +1607,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (planInput(inp)) return;
     if (recipeInput(inp)) return;
     if (inp.id === 'addInput') {
-      addValue = inp.value;
+      setAddValue(inp.value);
       app.querySelectorAll('.sugg[data-for="__add"]').forEach(s => s.remove());
       inp.closest('.add').insertAdjacentHTML('afterend', addSuggHtml());
       return;
@@ -1676,10 +1695,8 @@ if (typeof module !== 'undefined') module.exports = Logic;
     const inp = e.target;
     if (inp.id === 'addInput' && e.key === 'Enter') {
       e.preventDefault();
-      const v = inp.value.trim(); if (!v) return;
-      const prev = doneRows().find(x => x.text.toLowerCase() === v.toLowerCase());
-      if (prev) toggleBack(prev, null); else { const r = newRowAfter(null); r.text = v; addHistory(state, v); }
-      addValue = ''; save(); render({ sel: '#addInput', pos: 'end' });
+      addValue = inp.value; if (!commitAdd()) return;
+      save(); render({ sel: '#addInput', pos: 'end' });
       return;
     }
     if (inp.id === 'd_newtag' && e.key === 'Enter') {
@@ -3362,6 +3379,63 @@ Regeln:
     return undefined;
   }
 
+  // ---- Noch nicht gemeinsam gespeicherte Änderungen an Liste und Plan ----
+  // Liegen zusätzlich auf dem Gerät ({ b: Stand vorher, n: Stand jetzt }, null = gibt es nicht), damit sie den nächsten Start
+  // überstehen: Beim Laden gilt sonst allein der gemeinsame Stand.
+  const PEND_KEY = 'einkauf-ungespeichert', PEND_COLS = ['rows', 'plan'];
+  const localMap = col => Object.fromEntries(state[col].map(x => [x.id, js(strip(x))]));
+  // Vergleich ohne Reihenfolge der Felder und ohne Position in der Liste
+  const canon = s => JSON.stringify(JSON.parse(s), (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).filter(x => x !== 'pos').sort().map(x => [x, v[x]])) : v);
+  var pend = (() => {
+    let old = null; try { old = JSON.parse(localStorage.getItem(PEND_KEY) || 'null'); } catch (e) { /* unlesbar: ohne weiter */ }
+    const base = {};
+    for (const col of PEND_COLS) {
+      const o = (old && old[col]) || {};
+      // nur nötig, wenn der ganze Stand nicht mehr auf das Gerät passte (Speicher voll)
+      if (old && !old.ok) for (const [id, d] of Object.entries(o)) { if (d.n == null) removeDoc(col, id); else applyDoc(col, id, JSON.parse(d.n)); }
+      base[col] = localMap(col);
+      for (const [id, d] of Object.entries(o)) { if (d.b == null) delete base[col][id]; else base[col][id] = d.b; }
+    }
+    return { old, base, hid: old ? old.hid : null, ok: old ? old.ok : true };
+  })();
+  function pendingDiff() {
+    const out = {};
+    for (const col of PEND_COLS) {
+      const base = sync.ready ? sync.synced[col] : pend.base[col], cur = localMap(col); out[col] = {};
+      for (const id of Object.keys(cur)) if (cur[id] !== base[id]) out[col][id] = { b: base[id] ?? null, n: cur[id] };
+      for (const id of Object.keys(base)) if (!(id in cur)) out[col][id] = { b: base[id], n: null };
+    }
+    return out;
+  }
+  function keepPending() {
+    if (!pend) return; // App startet noch
+    try { localStorage.setItem(PEND_KEY, js({ hid: pend.hid, ok: pend.ok, ...pendingDiff() })); }
+    catch (e) { try { localStorage.removeItem(PEND_KEY); } catch (e2) { /* Speicher nicht verfügbar */ } }
+  }
+  // Nach dem Laden wieder einsetzen. Hat inzwischen jemand anderes denselben Eintrag geändert, gewinnt der gemeinsame Stand –
+  // außer die Änderung hier ist von eben (seit diesem Start).
+  function applyPending(diff) {
+    for (const col of PEND_COLS) for (const [id, d] of Object.entries(diff[col])) {
+      const srv = sync.synced[col][id], same = srv !== undefined && d.b != null && canon(srv) === canon(d.b);
+      if (d.n == null) { if (same) removeDoc(col, id); continue; }
+      const data = JSON.parse(d.n);
+      if (srv === undefined) { if (d.b != null || (col === 'rows' && !data.text.trim())) continue; } // anderswo gelöscht bzw. leer
+      else {
+        const before = pend.old && pend.old[col] && pend.old[col][id];
+        if (canon(srv) === canon(d.n) || !(same || !before || before.n !== d.n)) continue;
+      }
+      if (col !== 'rows') { applyDoc(col, id, data); continue; }
+      const was = rowById(id);
+      if (was && !was.done && !data.done) { applyDoc(col, id, { ...data, pos: was.pos }); continue; }
+      removeDoc(col, id); delete data.pos;
+      state.rows.splice(data.done ? state.rows.length : openRows().length, 0, { id, ...data });
+    }
+  }
+  // App wird verlassen: nicht erst die halbe Sekunde abwarten
+  const flushNow = () => { if (sync.ready && sync.db) { clearTimeout(sync.timer); flush(); } };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushNow(); });
+  window.addEventListener('pagehide', flushNow);
+
   function scheduleFlush() { if (!sync.db || !sync.ready) return; clearTimeout(sync.timer); sync.timer = setTimeout(flush, 500); }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   async function retry(fn) { try { return await fn(); } catch (e) { if (e && e.code === 'unavailable') { await sleep(300 + Math.random() * 700); return fn(); } throw e; } }
@@ -3385,6 +3459,7 @@ Regeln:
         for (const r of res) if (r.status === 'rejected') failed = r.reason || {};
       }
     } finally { sync.flushing = false; }
+    keepPending();
     if (failed) {
       sync.status = failed.code === 'invalid_argument' || failed.code === 'permission_denied' ? 'readonly' : failed.code === 'quota_exceeded' ? 'full' : 'offline';
       if (!sync.warned) { sync.warned = true; showToast(sync.status === 'readonly' ? 'Konnte nicht gemeinsam speichern – fehlen Bearbeitungsrechte?' : sync.status === 'full' ? 'Gemeinsamer Speicher ist voll' : 'Offline – wird gespeichert, sobald wieder Netz da ist'); }
@@ -3470,7 +3545,7 @@ Regeln:
       try { const again = await sync.db.doc('config/main').get(); if (again.exists) { sync.first.config = again.data(); return tryReady(); } } catch (e) { /* weiter */ }
       state.rows = []; state.plan = []; state.pantry.now = [];
       state.recipes = state.recipes.filter(r => !r.deletedAt);
-      sync.ready = true; sync.status = 'shared';
+      sync.ready = true; sync.status = 'shared'; pend.hid = sync.hid || '';
       save(true); render(null); flush();
       showToast('Gemeinsame Liste angelegt');
       setTimeout(loadPacks, 1500);
@@ -3478,7 +3553,10 @@ Regeln:
     }
     // eben erst angelegte Zeilen behalten (sonst wäre ein gerade getippter Eintrag weg)
     const early = state.rows.filter(r => earlyRows.has(r.id) && !r.done);
+    const hid = sync.hid || '', diff = pend.hid == null || pend.hid === hid ? pendingDiff() : null;
     applyLoaded(f, true);
+    if (diff) applyPending(diff);
+    pend.hid = hid;
     for (const r of early) if (!state.rows.some(x => x.id === r.id)) state.rows.splice(state.rows.filter(x => !x.done).length, 0, r);
     earlyRows.clear();
     sync.ready = true; sync.status = 'shared';
@@ -3861,6 +3939,9 @@ Regeln:
     login: 'Bitte anmelden.',
     full: 'Der gemeinsame Speicher ist voll. Löscht alte Rezepte oder Fotos.',
   };
+  // Angefangener Text vom letzten Mal: als Eintrag übernehmen
+  try { addValue = localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { /* ohne weiter */ }
+  if (commitAdd()) save();
   startSync();
 
   // Beim Tippen (Tastatur offen) die Reiter-Leiste ausblenden, damit mehr von der Liste sichtbar bleibt
