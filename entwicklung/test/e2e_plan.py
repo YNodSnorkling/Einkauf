@@ -162,6 +162,28 @@ with sync_playwright() as p:
     page.click('[data-act="pnow"]')
     page.reload()
     check(page.locator('[data-pe]').count() >= 3, 'Plan bleibt nach Neuladen')
+
+    # Vergangene Mahlzeiten: kein Hinweis mehr auf der Liste (heute ist der 27.11.)
+    page.evaluate('''() => { const s = JSON.parse(localStorage.getItem('familienapp.v1'));
+      const meal = (id, date, title, snap) => ({ id, date, slot: 'abend', text: '', portions: 4, items: [{ id: id + 'i', rid: 'x' + id, title, snap, portions: 4, skip: [] }] });
+      s.plan = [meal('alt', '2026-11-06', 'Kartoffelgratin', '200 g Schlagsahne\\n1 kg Kartoffeln\\n100 g Reibekäse'), meal('neu', '2026-11-27', 'Quiche', '100 g Reibekäse\\n1 Lauch')];
+      const sh = (e, k) => ({ eid: e, iid: e + 'i', k });
+      const row = (id, text, done, shares) => ({ id, text, auto: text, done, shares, ...(done ? { doneAt: 1 } : {}) });
+      s.rows = [row('kart', 'Kartoffeln (1 kg)', false, [sh('alt', 1)]), row('lauch', 'Lauch (1)', false, [sh('neu', 1)]),
+        row('sahne', 'Schlagsahne (200 g)', true, [sh('alt', 0)]), row('kaese', 'Reibekäse (200 g)', true, [sh('alt', 2), sh('neu', 0)]), row('weg', 'Muskat', true, [sh('geloescht', 0)])];
+      s.history = { 'Schlagsahne (200 g)': { count: 1, last: 1 } }; s.tab = 'liste'; s.sortMarket = null; s.doneOpen = true;
+      localStorage.setItem('familienapp.v1', JSON.stringify(s)); }''')
+    page.reload()
+    lab = dict(labels(page))
+    check(lab.get('Kartoffeln (1 kg)') == '', f'Offener Eintrag bleibt, Hinweis auf vergangene Mahlzeit weg ({lab})')
+    check(lab.get('Lauch (1)') == 'Quiche · Fr', 'Hinweis für heute bleibt')
+    page.click('[data-act="addrow"]'); page.keyboard.type('Schlags'); page.click('[data-sugg="Schlagsahne (200 g)"]'); page.locator('.top h1').click()
+    page.click('[data-id="kaese"] .cb'); page.click('[data-id="weg"] .cb')
+    lab = dict(labels(page))
+    check(lab.get('Schlagsahne (200 g)') == '', f'Zurückgeholte Schlagsahne ohne alten Hinweis ({lab})')
+    check(lab.get('Reibekäse (100 g)') == 'Quiche · Fr', 'Zurückgeholt: nur Menge und Hinweis der aktuellen Mahlzeit')
+    page.reload()
+    check('Muskat' in texts(page) and 'Schlagsahne (200 g)' in texts(page), 'Zurückgeholte Einträge bleiben nach Neuladen')
     b.close()
 check(not errors, f'Keine JS-Fehler {errors[:3]}')
 print(f'\n{len(fails)} Fehler'); sys.exit(1 if fails else 0)
