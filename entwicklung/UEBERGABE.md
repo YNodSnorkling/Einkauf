@@ -70,6 +70,10 @@ Das Repository-Wurzelverzeichnis ist die ausgelieferte Website (GitHub Pages, Br
 - Noch nicht gespeicherte Änderungen an Liste und Plan liegen zusätzlich auf dem Gerät (`einkauf-ungespeichert`) und werden
   beim nächsten Start nachgeholt. Hat inzwischen jemand anderes denselben Eintrag geändert, gewinnt der gemeinsame Stand.
   Angefangener Text im Feld „Listeneintrag“ liegt unter `einkauf-entwurf`.
+- Hängende Verbindung (30.12.: ein iPhone blieb beim Start in „loading“ stehen, ohne Fehlermeldung): `checkSync` in app.js fragt
+  beim Start, nach dem Hintergrund und jede Minute beim Server nach. Antwortet Firestore nicht, obwohl Netz da ist, zeigt die
+  Liste einen Hinweis und die App lädt sich neu; hilft das nicht, dauerhaft im „einfachen Modus“ (`einkauf-einfach`:
+  Firestore ohne IndexedDB, mit Long Polling). Nicht wieder ausschalten: im alten Zwischenspeicher können alte Änderungen liegen.
 
 ### KI (Gemini über Firebase AI Logic, Gemini Developer API, App Check mit reCAPTCHA Enterprise)
 - Kern: `aiRun(task, …)` in app.js. Je Aufgabe Modell, Nachdenk-Stufe und Zeitlimit (`AI_TASKS`):

@@ -416,3 +416,4 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offerr small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; word-break: break-word; }
 .offsheet .btn.wide { margin: 10px 22px 12px; width: calc(100% - 44px); flex: none; }
 .offsheet > .btn.ghost { margin: 0 22px 8px; align-self: flex-start; }
+.syncwarn { margin: 4px 16px 8px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 10px; font-size: 14px; line-height: 1.35; }
