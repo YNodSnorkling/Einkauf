@@ -439,7 +439,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '30.12. 16:11';</script>
+<script>window.__build = '30.12. 16:23';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -969,7 +969,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       'Tk Frühlingsrollen groß', 'Nikoläuse', 'Joghurt', 'Zarte Haferflocken', 'Dinkelmehl', '', 'Adventskalender', 'Lebkuchenhaus', 'Stern basteln'];
     const done = ['Eier', 'Avocado', 'Gemüse für Picknick', 'Obst für Smoothie', 'Limetten (1–2 Stück)', 'Knoblauchzehe', 'Milch', 'Mozzarella', 'Mehl', 'Butter'];
     const now = Date.now();
-    const rows = open.map(text => ({ id: L.uid(), text, done: false }))
+    const rows = open.map(text => ({ id: L.uid(), text, done: false, sample: true }))
       .concat(done.map((text, i) => ({ id: L.uid(), text, done: true, doneAt: now - i * 60000 })));
     const s = { v: 1, rows, markets: L.defaultMarkets(), defaultMarket: 'aldi', sortMarket: null, categories: L.CATEGORIES.slice(), overrides: {}, history: {}, doneOpen: true, tab: 'liste' };
     rows.forEach(r => addHistory(s, r.text));
@@ -1313,7 +1313,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     h += renderHouseholdSettings();
     if (sync.mode === 'firebase' && sync.user) {
       h += `<div class="sec"><h2>Konto</h2><p>Angemeldet als ${esc(sync.user.email || '')}</p><button class="btn ghost" data-act="logout">Abmelden</button>`;
-      if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
+      if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}${sync.fb && sync.fb.plain ? ' – einfacher Modus' : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
       h += `<p class="dimt">App-Version ${esc(window.__build || '–')}</p>`;
       if (sync.fb && sync.fb.ai) h += `<p>KI (Gemini): ${esc(ui.aiTest || 'noch nicht getestet')}</p><button class="btn ghost" data-act="aitest">KI testen</button>`;
@@ -3564,7 +3564,7 @@ Regeln:
     const early = state.rows.filter(r => earlyRows.has(r.id) && !r.done);
     const hid = sync.hid || '', diff = pend.hid == null || pend.hid === hid ? pendingDiff() : null;
     // Schon ein früherer Start kam nie bis zum gemeinsamen Stand: Dann ist unklar, was hier neu ist → nichts Offenes wegwerfen
-    const orphans = pend.old && pend.old.hid == null ? openRows().filter(r => r.text.trim()) : [];
+    const orphans = pend.old && pend.old.hid == null ? openRows().filter(r => r.text.trim() && !r.sample) : []; // Beispielzeilen eines neuen Geräts nicht
     applyLoaded(f, true);
     if (diff) applyPending(diff);
     pend.hid = hid;
@@ -3714,9 +3714,8 @@ Regeln:
     } catch (e) {
       console.warn('Haushalt', e);
       sync.lastErr = (e && (e.code || '') + (e.message ? ': ' + e.message : '')) || 'unbekannt';
-      // Gerät war schon in Benutzung: Liste zeigen statt nach einem Code fragen, checkSync versucht es weiter
-      if (pend.old && !/permission/.test(sync.lastErr)) { sync.status = 'local'; scheduleRender(); return; }
-      sync.status = 'join'; ui.joinErr = 'Verbindung zum Speicher klappt gerade nicht – bitte später nochmal.'; render(null);
+      // Keine Antwort heißt nicht „kein Haushalt“: Liste zeigen (mit Hinweis), checkSync versucht es weiter
+      sync.status = 'local'; setLost(true); scheduleRender();
     }
   }
   // Einladungscode einlösen. Liefert true oder einen Fehlertext.
@@ -3970,7 +3969,7 @@ Regeln:
       setLost(true);
       if (busy() || !(await reachable()) || document.hidden || busy()) return; // kein Netz: Neuladen hilft nicht
       const plain = !!localStorage.getItem(PLAIN_KEY), ago = Date.now() - (+localStorage.getItem(RELOAD_KEY) || 0);
-      if (ago < (plain ? 300000 : 30000)) return;
+      if (ago < (!plain ? 30000 : sync.ready ? 300000 : 120000)) return;
       if (sync.user && (!sync.ready || ago < 600000)) localStorage.setItem(PLAIN_KEY, '1');
       localStorage.setItem(RELOAD_KEY, String(Date.now()));
       save(true); location.reload();
