@@ -74,7 +74,8 @@ try:
 
         # Reste eines anderen Haushalts dürfen nicht hier landen
         c, k = world(); a = phone(c); offline(a); write(a, 'button.add')
-        a.evaluate('() => { const o = JSON.parse(localStorage.getItem("einkauf-ungespeichert")); o.hid = "anderer"; localStorage.setItem("einkauf-ungespeichert", JSON.stringify(o)); }')
+        # Kennung ändern und festhalten: ein spätes Speichern der App würde sie sonst wieder überschreiben
+        a.evaluate('() => { const f = Storage.prototype.setItem; const o = JSON.parse(localStorage.getItem("einkauf-ungespeichert")); o.hid = "anderer"; localStorage.setItem("einkauf-ungespeichert", JSON.stringify(o)); Storage.prototype.setItem = function (key, v) { if (key !== "einkauf-ungespeichert") return f.call(this, key, v); }; }')
         a.close(); result(c, k, 'Anderer Haushalt: nichts übernommen', [])
         b.close()
 finally:
