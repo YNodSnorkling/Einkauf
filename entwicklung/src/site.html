@@ -82,6 +82,9 @@
       db, plain,
       // Antwortet der Server wirklich? (nicht aus dem Zwischenspeicher)
       ping: () => fs.getDocFromServer(fs.doc(store, 'members/' + auth.currentUser.uid)),
+      // Verbindungstest: dieselbe Abfrage ohne den Firebase-Baustein (Antwort: HTTP-Status)
+      token: () => auth.currentUser.getIdToken(true),
+      rest: async t => (await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/members/${auth.currentUser.uid}`, { headers: { Authorization: 'Bearer ' + t }, cache: 'no-store' })).status,
       user: () => auth.currentUser,
       onUser: cb => au.onAuthStateChanged(auth, cb),
       signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw),

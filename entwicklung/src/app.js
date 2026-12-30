@@ -384,6 +384,7 @@
     if (sync.mode === 'firebase' && sync.user) {
       h += `<div class="sec"><h2>Konto</h2><p>Angemeldet als ${esc(sync.user.email || '')}</p><button class="btn ghost" data-act="logout">Abmelden</button>`;
       if (!sync.ready) h += `<p>Noch keine Verbindung zum gemeinsamen Speicher (${esc(sync.status)})${sync.lastErr ? ' – Fehler: ' + esc(sync.lastErr) : ''}${sync.fb && sync.fb.plain ? ' – einfacher Modus' : ''}. Der Import erscheint, sobald die Verbindung steht.</p>`;
+      if (sync.fb && sync.fb.rest) h += `<button class="btn ghost" data-act="conntest">Verbindung testen</button>${ui.connTest ? `<ul class="ailog">${ui.connTest.map(x => `<li class="${x.ok ? 'ok' : 'bad'}">${esc(x.text)}</li>`).join('')}</ul>` : ''}`;
       if (sync.ready) h += `<p>Daten aus der claude.ai-Version übernehmen (Export-Datei):</p><label class="btn ghost filebtn">Datei wählen<input type="file" accept=".json,application/json" id="importJson" hidden></label>`;
       h += `<p class="dimt">App-Version ${esc(window.__build || '–')}</p>`;
       if (sync.fb && sync.fb.ai) h += `<p>KI (Gemini): ${esc(ui.aiTest || 'noch nicht getestet')}</p><button class="btn ghost" data-act="aitest">KI testen</button>`;
@@ -582,6 +583,7 @@
     if (a === 'unsort') { e.stopPropagation(); state.sortMarket = null; save(); render(null); return; }
     if (a === 'sort') { activeId = null; ui.sheet = { type: 'sort' }; render(null); return; }
     if (a === 'aitest') { aiTest(); return; }
+    if (a === 'conntest') { connTest(); return; }
     if (a === 'offertest') { offerTest(); return; }
     if (a === 'offhead') { activeId = null; ui.sheet = { type: 'offers', m: ui.offM || '', q: '' }; render(null); offerLoad(); return; }
     if (a === 'offload') { offerLoad(true); return; }
@@ -3044,6 +3046,21 @@ Regeln:
       localStorage.setItem(RELOAD_KEY, String(Date.now()));
       save(true); location.reload();
     } catch (e) { console.warn('Verbindung prüfen', e); } finally { checking = false; }
+  }
+  // Zahnrad → Konto → „Verbindung testen“: zeigt Schritt für Schritt, woran es hängt (z. B. für ein Bildschirmfoto)
+  async function connTest() {
+    const out = ui.connTest = [{ ok: true, text: `Status: ${sync.status}${sync.fb.plain ? ', einfacher Modus' : ''}${sync.lastErr ? ', ' + sync.lastErr : ''}` }];
+    const step = async (name, fn) => {
+      const t = Date.now(), row = { ok: true, text: name + ': läuft …' }; out.push(row); render(null);
+      try { const r = await within(fn(), 12000); row.ok = r !== false; row.text = `${name}: ${r === false ? 'nicht erreichbar' : typeof r === 'number' ? 'Antwort ' + r : 'OK'}`; if (typeof r === 'number') row.ok = r === 200; return true; }
+      catch (e) { row.ok = false; row.text = `${name}: ${(e && (e.code || e.name)) || 'Fehler'}${e && e.message ? ' – ' + String(e.message).slice(0, 140) : ''}`; }
+      finally { row.text += ` (${((Date.now() - t) / 1000).toFixed(1).replace('.', ',')} s)`; render(null); }
+    };
+    let token = null;
+    await step('1 Datenbank-Adresse', reachable);
+    await step('2 Anmeldung erneuern', async () => { token = await sync.fb.token(); });
+    if (token) await step('3 Direkte Abfrage', () => sync.fb.rest(token));
+    await step('4 Abfrage über Firebase', async () => { await sync.fb.ping(); });
   }
   setInterval(() => checkSync(), 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => checkSync(true), 1500); });
