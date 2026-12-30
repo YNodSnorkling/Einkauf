@@ -31,7 +31,11 @@
     const fs = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-firestore.js`);
     const au = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-auth.js`);
     const app = initializeApp(cfg);
-    const store = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
+    // Einfacher Modus: ohne Firestore-Zwischenspeicher auf dem Gerät und mit einfacheren Abrufen. Die App schaltet ihn ein,
+    // wenn die normale Verbindung hängt (iPhone: Safari-Fehler mit IndexedDB bzw. dauerhaften Verbindungen) – siehe checkSync in app.js.
+    let plain = false; try { plain = !!localStorage.getItem('einkauf-einfach'); } catch (e) { /* normal weiter */ }
+    const store = fs.initializeFirestore(app, plain ? { localCache: fs.memoryLocalCache(), experimentalForceLongPolling: true }
+      : { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
     const auth = au.getAuth(app);
     await au.setPersistence(auth, au.indexedDBLocalPersistence).catch(() => {});
     const wrapDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: s.metadata });
@@ -75,7 +79,9 @@
     const call = window.__makeAiCall(aiBase);
     window.__fbResolve({
       ai: { call },
-      db,
+      db, plain,
+      // Antwortet der Server wirklich? (nicht aus dem Zwischenspeicher)
+      ping: () => fs.getDocFromServer(fs.doc(store, 'members/' + auth.currentUser.uid)),
       user: () => auth.currentUser,
       onUser: cb => au.onAuthStateChanged(auth, cb),
       signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw),

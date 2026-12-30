@@ -430,6 +430,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
 .offerr small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; word-break: break-word; }
 .offsheet .btn.wide { margin: 10px 22px 12px; width: calc(100% - 44px); flex: none; }
 .offsheet > .btn.ghost { margin: 0 22px 8px; align-self: flex-start; }
+.syncwarn { margin: 4px 16px 8px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 10px; font-size: 14px; line-height: 1.35; }
 </style>
 </head>
 <body>
@@ -438,7 +439,7 @@ html.kb .scrim.top .sheet { max-height: var(--vvh, 100vh); }
   // Firebase lädt als Modul (asynchron); die App wartet auf dieses Versprechen.
   window.__fbBoot = new Promise(r => { window.__fbResolve = r; });
 </script>
-<script>window.__build = '29.12. 17:38';</script>
+<script>window.__build = '30.12. 16:11';</script>
 <script>// Ein einzelner Gemini-Aufruf über Firebase AI Logic – ohne Wiederholung.
 // Welche Aufgabe welches Modell, Zeitlimit und Wiederholung bekommt, entscheidet die App (app.js → AI_TASKS).
 // Liegt in einer eigenen Datei, damit er sich mit einer nachgebauten Firebase-Bibliothek testen lässt.
@@ -519,7 +520,11 @@ window.__makeAiCall = function (aiBase) {
     const fs = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-firestore.js`);
     const au = await import(`https://www.gstatic.com/firebasejs/${VER}/firebase-auth.js`);
     const app = initializeApp(cfg);
-    const store = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
+    // Einfacher Modus: ohne Firestore-Zwischenspeicher auf dem Gerät und mit einfacheren Abrufen. Die App schaltet ihn ein,
+    // wenn die normale Verbindung hängt (iPhone: Safari-Fehler mit IndexedDB bzw. dauerhaften Verbindungen) – siehe checkSync in app.js.
+    let plain = false; try { plain = !!localStorage.getItem('einkauf-einfach'); } catch (e) { /* normal weiter */ }
+    const store = fs.initializeFirestore(app, plain ? { localCache: fs.memoryLocalCache(), experimentalForceLongPolling: true }
+      : { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
     const auth = au.getAuth(app);
     await au.setPersistence(auth, au.indexedDBLocalPersistence).catch(() => {});
     const wrapDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: s.metadata });
@@ -563,7 +568,9 @@ window.__makeAiCall = function (aiBase) {
     const call = window.__makeAiCall(aiBase);
     window.__fbResolve({
       ai: { call },
-      db,
+      db, plain,
+      // Antwortet der Server wirklich? (nicht aus dem Zwischenspeicher)
+      ping: () => fs.getDocFromServer(fs.doc(store, 'members/' + auth.currentUser.uid)),
       user: () => auth.currentUser,
       onUser: cb => au.onAuthStateChanged(auth, cb),
       signIn: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw),
@@ -1160,6 +1167,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (sm) h += `<span class="chip" data-act="sort">${mLogo(sm.id)}${esc(sm.name)}<button class="x" data-act="unsort" aria-label="Sortierung aufheben">${ICON.xs}</button></span>`;
     h += offerHead();
     h += `<button class="icon-btn" data-act="sort" aria-label="Sortieren">${ICON.sort}</button><button class="icon-btn" data-act="settings" aria-label="Einstellungen">${ICON.gear}</button></header><main class="wrap">`;
+    if (sync.lost) h += '<p class="syncwarn">Keine Verbindung: Änderungen der anderen fehlen gerade. Deine Einträge bleiben hier und werden nachgeholt.</p>';
 
     if (sm) {
       const res = L.sortForMarket(openRows(), sm, state.categories, ovr(sm.id));
@@ -3442,7 +3450,7 @@ Regeln:
   async function flush() {
     if (!sync.db || !sync.ready) return;
     if (sync.flushing) { sync.again = true; return; }
-    sync.flushing = true;
+    sync.flushing = true; sync.flushStart = Date.now();
     let failed = null;
     try {
       const ent = entities(); const jobs = [];
@@ -3498,6 +3506,7 @@ Regeln:
     state.rows = open.concat(state.rows.filter(r => r.done));
   }
   function onCol(col, snap) {
+    if (!sync.ready && sync.fb && sync.fb.plain && snap.metadata.fromCache) return; // ohne Zwischenspeicher: erst die Antwort des Servers zählt
     if (!sync.ready) { sync.first[col] = snap.docs.map(d => ({ id: d.id, data: d.data() })); sync.got[col] = true; tryReady(); return; }
     let changed = false;
     for (const ch of snap.docChanges()) {
@@ -3554,11 +3563,15 @@ Regeln:
     // eben erst angelegte Zeilen behalten (sonst wäre ein gerade getippter Eintrag weg)
     const early = state.rows.filter(r => earlyRows.has(r.id) && !r.done);
     const hid = sync.hid || '', diff = pend.hid == null || pend.hid === hid ? pendingDiff() : null;
+    // Schon ein früherer Start kam nie bis zum gemeinsamen Stand: Dann ist unklar, was hier neu ist → nichts Offenes wegwerfen
+    const orphans = pend.old && pend.old.hid == null ? openRows().filter(r => r.text.trim()) : [];
     applyLoaded(f, true);
     if (diff) applyPending(diff);
     pend.hid = hid;
     for (const r of early) if (!state.rows.some(x => x.id === r.id)) state.rows.splice(state.rows.filter(x => !x.done).length, 0, r);
     earlyRows.clear();
+    const have = new Set(openRows().map(r => r.text.trim().toLowerCase()));
+    for (const r of orphans) if (!rowById(r.id) && !have.has(r.text.trim().toLowerCase())) { delete r.pos; state.rows.splice(openRows().length, 0, r); }
     sync.ready = true; sync.status = 'shared';
     migrateA(); migrateB(); migrateC(); migrateD();
     recomputeAll();
@@ -3701,6 +3714,8 @@ Regeln:
     } catch (e) {
       console.warn('Haushalt', e);
       sync.lastErr = (e && (e.code || '') + (e.message ? ': ' + e.message : '')) || 'unbekannt';
+      // Gerät war schon in Benutzung: Liste zeigen statt nach einem Code fragen, checkSync versucht es weiter
+      if (pend.old && !/permission/.test(sync.lastErr)) { sync.status = 'local'; scheduleRender(); return; }
       sync.status = 'join'; ui.joinErr = 'Verbindung zum Speicher klappt gerade nicht – bitte später nochmal.'; render(null);
     }
   }
@@ -3919,7 +3934,7 @@ Regeln:
   }
   function connect(db) {
     sync.db = db; sync.status = 'loading';
-    const err = e => { sync.lastErr = (e && (e.code || '') + (e.message ? ': ' + e.message : '')) || 'unbekannt'; if (e && e.code === 'revoked') { sync.status = 'local'; sync.db = null; } else if (!sync.ready) { sync.status = 'local'; sync.db = null; } scheduleRender(); };
+    const err = e => { sync.lastErr = (e && (e.code || '') + (e.message ? ': ' + e.message : '')) || 'unbekannt'; if (e && e.code === 'revoked') { sync.status = 'local'; sync.db = null; } else if (!sync.ready) { sync.status = 'local'; sync.db = null; } else sync.broken = true; scheduleRender(); };
     try {
       for (const c of COLS) db.collection(c).onSnapshot(s => onCol(c, s), err);
       db.doc('config/main').onSnapshot(s => onDoc('config', s), err);
@@ -3929,6 +3944,42 @@ Regeln:
     setTimeout(() => { if (!sync.ready && sync.db) { sync.status = 'slow'; scheduleRender(); } }, 10000);
     setInterval(() => { if (sync.ready) flush(); }, 20000);
   }
+  // ---- Hängt die Verbindung? ----
+  // Auf dem iPhone kann Firestore nach dem Hintergrund oder schon beim Start stumm hängen bleiben: keine Fehlermeldung, aber auch
+  // keine Änderungen mehr. Deshalb regelmäßig beim Server nachfragen und die App sonst neu laden. Hilft das nicht, einfacher Modus.
+  // Ungespeichertes übersteht das Neuladen (keepPending).
+  const PLAIN_KEY = 'einkauf-einfach', RELOAD_KEY = 'einkauf-neu-verbunden';
+  const appStart = Date.now();
+  let checking = false, lastPing = 0;
+  const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no({ code: 'timeout' }), ms))]);
+  const reachable = () => within(fetch('https://firestore.googleapis.com/', { mode: 'no-cors', cache: 'no-store' }), 8000).then(() => true, () => false);
+  const busy = () => dragging || ui.page || ui.sheet || isFieldEl(document.activeElement);
+  function setLost(v) { if (!!sync.lost !== v) { sync.lost = v; scheduleRender(); } }
+  async function checkSync(now) {
+    if (sync.mode !== 'firebase' || sync.migrating || document.hidden || checking || sync.status === 'login' || sync.status === 'join' || (sync.fb && !sync.fb.ping)) return;
+    const t0 = Date.now(), awake = t0 - Math.max(appStart, lastVisible);
+    if (!sync.ready && awake < 12000) return;
+    const stuck = !sync.ready || sync.broken || (sync.flushing && awake > 25000 && t0 - sync.flushStart > 25000);
+    if (!stuck && !sync.lost && !now && t0 - lastPing < 60000) return;
+    checking = true;
+    try {
+      let ok = !stuck;
+      if (ok) { try { await within(sync.fb.ping(), 10000); } catch (e) { ok = !/timeout|unavailable/.test((e && e.code) || ''); } }
+      if (document.hidden || lastVisible > t0) return; // zwischendurch im Hintergrund: Ergebnis sagt nichts
+      if (ok) { lastPing = Date.now(); setLost(false); return; }
+      setLost(true);
+      if (busy() || !(await reachable()) || document.hidden || busy()) return; // kein Netz: Neuladen hilft nicht
+      const plain = !!localStorage.getItem(PLAIN_KEY), ago = Date.now() - (+localStorage.getItem(RELOAD_KEY) || 0);
+      if (ago < (plain ? 300000 : 30000)) return;
+      if (sync.user && (!sync.ready || ago < 600000)) localStorage.setItem(PLAIN_KEY, '1');
+      localStorage.setItem(RELOAD_KEY, String(Date.now()));
+      save(true); location.reload();
+    } catch (e) { console.warn('Verbindung prüfen', e); } finally { checking = false; }
+  }
+  setInterval(() => checkSync(), 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => checkSync(true), 1500); });
+  window.addEventListener('online', () => setTimeout(() => checkSync(true), 1500));
+
   const SYNC_TEXT = {
     local: 'Nur auf diesem Gerät gespeichert – der gemeinsame Speicher ist gerade nicht erreichbar.',
     loading: 'Verbinde mit dem gemeinsamen Speicher …',
